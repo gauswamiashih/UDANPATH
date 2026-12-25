@@ -1,141 +1,244 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { Exam } from '@/lib/examsData';
-import { evaluateEligibility, calculateMatchScore } from '@/lib/eligibility';
+import { DEFAULT_UNIFIED_EXAMS, Exam } from '@/lib/examsData';
+import {
+  evaluateDetailedEligibility,
+  calculateExactAge,
+  type DetailedEligibilityReport,
+  type EligibilityVerdict,
+} from '@/lib/eligibilityChecker';
 import { supabase } from '@/lib/supabaseClient';
 import { getExamsFromDb, getUserBookmarks, toggleUserBookmark, getUserProfile } from '@/lib/dbService';
 import { notifyExamSaved } from '@/lib/notificationService';
-import { 
-  Compass, Search, Filter, SlidersHorizontal, 
-  Bookmark, BookmarkCheck, ArrowRight, UserCheck, Eye, Sparkles, GraduationCap, Building2, ShieldCheck, Banknote, Calendar, Clock
-} from 'lucide-react';
 import { getCoordinatorExamUpdates, getMasterExams } from '@/lib/coordinatorService';
+import EligibilityWhyDrawer from '@/components/EligibilityWhyDrawer';
+import {
+  Compass,
+  Search,
+  SlidersHorizontal,
+  Bookmark,
+  BookmarkCheck,
+  Eye,
+  GraduationCap,
+  Building2,
+  Calendar,
+  HelpCircle,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  Sparkles,
+  ExternalLink,
+  X,
+  BookOpen,
+  Layers,
+  UserCheck,
+  RotateCcw,
+} from 'lucide-react';
 
-const STREAM_CATEGORY_PILLS = [
+const SECTOR_OPTIONS = [
   'All',
-  'Engineering & Tech',
   'Civil Services',
+  'Engineering/Tech',
+  'Banking',
+  'Defence',
+  'State PSC',
+  'SSC',
+  'Management',
   'PSU & Research',
-  'Banking'
 ] as const;
 
+const EDU_LEVEL_OPTIONS = [
+  'All',
+  '10th',
+  '12th',
+  'Diploma',
+  'B.Tech/B.E.',
+  'Graduation',
+  'Post-Graduation',
+] as const;
+
+const SCOPE_OPTIONS = ['All', 'National', 'State'] as const;
+
+function normalizeExamSector(exam: any): string {
+  const text = `${exam.sector || ''} ${exam.domain || ''} ${exam.category_name || ''} ${exam.short_name || ''} ${exam.name || ''}`.toLowerCase();
+  if (text.includes('state psc') || text.includes('gpsc')) return 'State PSC';
+  if (text.includes('defence') || text.includes('cds') || text.includes('nda')) return 'Defence';
+  if (text.includes('ssc')) return 'SSC';
+  if (text.includes('civil') || text.includes('upsc')) return 'Civil Services';
+  if (text.includes('bank') || text.includes('ibps')) return 'Banking';
+  if (text.includes('management') || text.includes('cat')) return 'Management';
+  if (text.includes('psu') || text.includes('isro') || text.includes('barc')) return 'PSU & Research';
+  if (text.includes('engineering') || text.includes('gate') || text.includes('jee') || text.includes('nimcet')) return 'Engineering/Tech';
+  return exam.sector || exam.domain || 'General';
+}
+
+function normalizeExamScope(exam: any): 'National' | 'State' {
+  if (exam.examLevel === 'State') return 'State';
+  const states = exam.eligible_states || [];
+  if (states.length > 0 && !states.some((s: string) => s.toLowerCase().includes('all india'))) {
+    return 'State';
+  }
+  return 'National';
+}
+
+function matchesEducationFilter(exam: any, filterEdu: string): boolean {
+  if (filterEdu === 'All') return true;
+  const target = filterEdu.toLowerCase();
+  const levels = (exam.qualification_levels || []).map((l: string) => l.toLowerCase());
+  const degrees = (exam.degrees || []).map((d: string) => d.toLowerCase());
+  const minQual = (exam.minimum_qualification || '').toLowerCase();
+  const combined = `${levels.join(' ')} ${degrees.join(' ')} ${minQual}`;
+
+  if (target === '10th') return combined.includes('10th');
+  if (target === '12th') return combined.includes('12th') || combined.includes('senior secondary');
+  if (target === 'diploma') return combined.includes('diploma') || combined.includes('12th');
+  if (target === 'b.tech/b.e.') {
+    return combined.includes('b.tech') || combined.includes('b.e') || combined.includes('graduate') || combined.includes('graduation');
+  }
+  if (target === 'graduation') {
+    return combined.includes('graduate') || combined.includes('graduation') || combined.includes('b.tech') || combined.includes('any degree');
+  }
+  if (target === 'post-graduation') {
+    return combined.includes('post') || combined.includes('m.tech') || combined.includes('m.sc') || combined.includes('graduate');
+  }
+  return true;
+}
+
 export default function DiscoverExams() {
-  const [activeTab, setActiveTab] = useState<'find' | 'browse'>('find');
   const [profile, setProfile] = useState<any>({
-    fullName: 'Aspirant',
+    fullName: 'Aarav Patel',
+    dob: '2004-08-18',
     category: 'GENERAL',
-    education: 'B.Tech',
-    branch: 'Computer Engineering',
-    cgpa: 8.2,
+    highestEducation: 'B.Tech/B.E.',
+    educationStatus: 'Pursuing (Final Year)',
+    stream: 'Engineering/CS',
+    percentage: '8.4',
+    scoreType: 'CGPA',
+    domicileState: 'Gujarat',
+    targetSectors: ['Engineering/Tech', 'Civil Services', 'State PSC'],
   });
 
   const [bookmarks, setBookmarks] = useState<string[]>([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [exams, setExams] = useState<any[]>([]);
-  
-  // Dynamic Stream / Category Filter Pill
-  const [selectedStreamPill, setSelectedStreamPill] = useState<string>('All');
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // Filter states
-  const [filterEdu, setFilterEdu] = useState('all');
-  const [filterCategory, setFilterCategory] = useState('all');
-  const [filterExamCategory, setFilterExamCategory] = useState('all');
-  const [filterState, setFilterState] = useState('all');
-  const [filterBranch, setFilterBranch] = useState('all');
-  const [filterStatus, setFilterStatus] = useState('all');
-  const [sortBy, setSortBy] = useState('match');
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSector, setSelectedSector] = useState<string>('All');
+  const [filterEdu, setFilterEdu] = useState<string>('All');
+  const [filterScope, setFilterScope] = useState<string>('All');
+  const [onlyEligible, setOnlyEligible] = useState<boolean>(false);
+  const [verdictFilter, setVerdictFilter] = useState<'All' | EligibilityVerdict>('All');
+  const [sortBy, setSortBy] = useState<'eligibility' | 'name' | 'deadline'>('eligibility');
+
+  // Interactive Drawers / Modals
+  const [whyTarget, setWhyTarget] = useState<{ exam: Exam; report: DetailedEligibilityReport } | null>(null);
+  const [detailModalExam, setDetailModalExam] = useState<(Exam & { report: DetailedEligibilityReport }) | null>(null);
 
   useEffect(() => {
     const loadData = async () => {
-      // 1. Authoritative Master Exams list from Unified Reactive Store
-      const masterExams = getMasterExams();
+      setLoading(true);
+      try {
+        // 1. Load exams from DB + local unified store + Milestone 2 defaults
+        const [dbExams] = await Promise.all([getExamsFromDb().catch(() => [])]);
+        const localMaster = getMasterExams();
+        const coordUpdates = getCoordinatorExamUpdates();
 
-      // Merge coordinator updates from localStorage
-      const coordUpdates = getCoordinatorExamUpdates();
-      const mergedExams = masterExams.map((exam: any) => {
-        const update = coordUpdates.find((u: any) =>
-          u.examId?.toLowerCase() === exam.id?.toLowerCase() ||
-          u.examId?.toLowerCase() === exam.slug?.toLowerCase() ||
-          (u.examName && u.examName.toLowerCase().includes(exam.short_name?.toLowerCase())) ||
-          (u.examName && u.examName.toLowerCase().includes(exam.id?.toLowerCase()))
-        );
-        if (update) {
-          let daysToExam: number | null = null;
-          if (update.examDate) {
-            const diff = new Date(update.examDate).getTime() - Date.now();
-            daysToExam = Math.ceil(diff / (1000 * 60 * 60 * 24));
+        // Merge sources deduplicating by slug/short_name so Milestone 2 seeded exams are always present
+        const mergedMap = new Map<string, Exam>();
+        for (const ex of DEFAULT_UNIFIED_EXAMS) {
+          mergedMap.set((ex.slug || ex.id).toLowerCase(), ex);
+        }
+        for (const ex of localMaster) {
+          const key = (ex.slug || ex.id).toLowerCase();
+          const base = mergedMap.get(key);
+          mergedMap.set(key, base ? { ...base, ...ex } : ex);
+        }
+        for (const ex of dbExams || []) {
+          const key = (ex.slug || ex.id || '').toLowerCase();
+          if (!key) continue;
+          const base = mergedMap.get(key);
+          // Skip duplicate synthetic DEMO_* rows if canonical entry already exists
+          if (key.startsWith('demo-') && mergedMap.has(key.replace('demo-', ''))) {
+            continue;
           }
+          mergedMap.set(key, base ? { ...ex, ...base, dbId: ex.dbId || base.dbId } : ex);
+        }
+
+        const mergedExams = Array.from(mergedMap.values()).map((exam: any) => {
+          const update = coordUpdates.find(
+            (u: any) =>
+              u.examId?.toLowerCase() === exam.id?.toLowerCase() ||
+              u.examId?.toLowerCase() === exam.slug?.toLowerCase() ||
+              (u.examName && exam.short_name && u.examName.toLowerCase().includes(exam.short_name.toLowerCase()))
+          );
+          if (!update) return exam;
           return {
             ...exam,
             exam_date: update.examDate || exam.exam_date || exam.examDate,
+            examDate: update.examDate || exam.examDate || exam.exam_date,
             application_start_date: update.registrationStartDate || exam.application_start_date || exam.registrationWindow?.startDate,
             application_end_date: update.registrationEndDate || exam.application_end_date || exam.registrationWindow?.endDate,
             admit_card_date: update.admitCardDate || exam.admit_card_date || exam.admitCardDate,
             result_date: update.resultDate || exam.result_date || exam.resultDate,
-            application_status: update.status === 'Live' ? 'Active' : (update.status || exam.application_status),
+            application_status: update.status === 'Live' ? 'Active' : update.status || exam.application_status,
             isCoordinatorUpdated: true,
-            daysToExam,
             conductingAuthority: update.conductingBody || exam.conductingAuthority || exam.organization,
-            organization: update.conductingBody || exam.organization || exam.conductingAuthority
+            organization: update.conductingBody || exam.organization || exam.conductingAuthority,
           };
+        });
+
+        setExams(mergedExams);
+
+        // 2. Load logged-in or Guest student profile
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        let loadedProfile: any = null;
+        if (session?.user) {
+          loadedProfile = await getUserProfile(session.user.id);
         }
-        return exam;
-      });
-      setExams(mergedExams);
+        const localProfRaw = localStorage.getItem('udanpath_onboarding_profile');
+        const localProf = localProfRaw ? JSON.parse(localProfRaw) : null;
 
-      // 2. Try fetching auth session and profile from DB
-      const { data: { session } } = await supabase.auth.getSession();
-      
-      let dbProfile = null;
-      if (session && session.user) {
-        dbProfile = await getUserProfile(session.user.id);
-      }
-
-      if (dbProfile) {
-        setProfile(dbProfile);
-      } else {
-        // Fallback to local storage if unauthenticated or profile not found
-        const localProf = localStorage.getItem('udanpath_onboarding_profile');
-        if (localProf) {
-          setProfile(JSON.parse(localProf));
+        if (loadedProfile || localProf) {
+          setProfile((prev: any) => ({ ...prev, ...(localProf || {}), ...(loadedProfile || {}) }));
         }
-      }
 
-      // 3. Load bookmarks
-      let bList: string[] = [];
-      const savedBookmarks = localStorage.getItem('udanpath_bookmarks');
-      if (savedBookmarks) {
-        bList = JSON.parse(savedBookmarks);
-      }
-
-      // Check auth status for database bookmarks
-      if (session && session.user) {
-        const syncedBookmarks = await getUserBookmarks(session.user.id, mergedExams);
-        if (syncedBookmarks && syncedBookmarks.length > 0) {
-          bList = syncedBookmarks;
-          localStorage.setItem('udanpath_bookmarks', JSON.stringify(bList));
+        // 3. Load bookmarks
+        let bList: string[] = [];
+        const savedBookmarks = localStorage.getItem('udanpath_bookmarks');
+        if (savedBookmarks) bList = JSON.parse(savedBookmarks);
+        if (session?.user) {
+          const syncedBookmarks = await getUserBookmarks(session.user.id, mergedExams);
+          if (syncedBookmarks && syncedBookmarks.length > 0) {
+            bList = syncedBookmarks;
+            localStorage.setItem('udanpath_bookmarks', JSON.stringify(bList));
+          }
         }
+        setBookmarks(bList);
+      } finally {
+        setLoading(false);
       }
-      setBookmarks(bList);
     };
 
     loadData();
 
-    const handleSync = () => {
-      loadData();
-    };
-
+    const handleSync = () => loadData();
     window.addEventListener('udanpath_master_store_updated', handleSync);
     window.addEventListener('udanpath_exams_updated', handleSync);
     window.addEventListener('udanpath_coordinator_data_updated', handleSync);
+    window.addEventListener('udanpath_profile_updated', handleSync);
     window.addEventListener('storage', handleSync);
 
     return () => {
       window.removeEventListener('udanpath_master_store_updated', handleSync);
       window.removeEventListener('udanpath_exams_updated', handleSync);
       window.removeEventListener('udanpath_coordinator_data_updated', handleSync);
+      window.removeEventListener('udanpath_profile_updated', handleSync);
       window.removeEventListener('storage', handleSync);
     };
   }, []);
@@ -143,20 +246,19 @@ export default function DiscoverExams() {
   const toggleBookmark = async (examId: string) => {
     let updated = [...bookmarks];
     if (bookmarks.includes(examId)) {
-      updated = bookmarks.filter(id => id !== examId);
+      updated = bookmarks.filter((id) => id !== examId);
     } else {
       updated = [...bookmarks, examId];
-      const target = exams.find(e => e.id === examId);
-      if (target) {
-        notifyExamSaved(target);
-      }
+      const target = exams.find((e) => e.id === examId);
+      if (target) notifyExamSaved(target);
     }
     setBookmarks(updated);
     localStorage.setItem('udanpath_bookmarks', JSON.stringify(updated));
 
-    // Sync database bookmark
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session && session.user) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (session?.user) {
       const synced = await toggleUserBookmark(session.user.id, examId, exams);
       if (synced) {
         setBookmarks(synced);
@@ -165,499 +267,614 @@ export default function DiscoverExams() {
     }
   };
 
-  // Process and Rank Exams
-  const getProcessedExams = () => {
-    // 1. Map scores & check eligibility
-    let list = exams.map((exam) => {
-      // Use standard profile for 'find', or custom filter profile for 'browse'
-      const checkProfile = activeTab === 'find' 
-        ? profile 
-        : { 
-            ...profile, 
-            education: filterEdu === 'all' ? profile.education : filterEdu,
-            category: filterCategory === 'all' ? profile.category : filterCategory 
-          };
-
-      const evaluation = calculateMatchScore(exam, checkProfile);
-
-      // Compute dynamic days left for registration
-      const regEnd = exam.registrationWindow?.endDate || exam.application_end_date;
-      let daysLeft: number | null = null;
-      if (regEnd) {
-        const diff = new Date(regEnd).getTime() - Date.now();
-        daysLeft = Math.ceil(diff / (1000 * 60 * 60 * 24));
-      }
-
+  // Evaluate every exam deterministically against current Student Profile
+  const evaluatedExams = useMemo(() => {
+    return exams.map((exam) => {
+      const report = evaluateDetailedEligibility(exam, profile);
+      const sector = normalizeExamSector(exam);
+      const scope = normalizeExamScope(exam);
       return {
         ...exam,
-        matchScore: evaluation.matchScore,
-        matchLevel: evaluation.matchLevel,
-        matchingReason: evaluation.matchingReason,
-        registrationDaysLeft: daysLeft
+        report,
+        normalizedSector: sector,
+        normalizedScope: scope,
       };
     });
+  }, [exams, profile]);
 
-    // 2. Apply Stream / Category Filter Pills
-    if (selectedStreamPill !== 'All') {
-      list = list.filter((e) => {
-        const domainStr = (e.domain || '').toLowerCase();
-        const catStr = (e.category_name || '').toLowerCase();
-        const tags = (e.tags || []).map((t: string) => t.toLowerCase());
+  const counts = useMemo(() => {
+    return {
+      total: evaluatedExams.length,
+      eligible: evaluatedExams.filter((e) => e.report.verdict === 'Eligible').length,
+      conditional: evaluatedExams.filter((e) => e.report.verdict === 'Conditionally Eligible').length,
+      notEligible: evaluatedExams.filter((e) => e.report.verdict === 'Not Eligible').length,
+    };
+  }, [evaluatedExams]);
 
-        if (selectedStreamPill === 'Engineering & Tech') {
-          return domainStr.includes('engineering') || catStr.includes('engineering') || tags.includes('engineering') || tags.includes('tech');
-        }
-        if (selectedStreamPill === 'Civil Services') {
-          return domainStr.includes('civil') || catStr.includes('civil') || tags.includes('civil services') || tags.includes('upsc');
-        }
-        if (selectedStreamPill === 'PSU & Research') {
-          return domainStr.includes('psu') || domainStr.includes('research') || catStr.includes('psu') || catStr.includes('research') || tags.includes('psu') || tags.includes('isro') || tags.includes('barc');
-        }
-        if (selectedStreamPill === 'Banking') {
-          return domainStr.includes('banking') || catStr.includes('banking') || tags.includes('banking') || tags.includes('finance');
-        }
-        return true;
-      });
-    }
+  const filteredExams = useMemo(() => {
+    let list = [...evaluatedExams];
 
-    // 3. Real-time text search query (title, category, authority, tags)
+    // Search by exam name or conducting body
     if (searchQuery.trim() !== '') {
       const q = searchQuery.toLowerCase().trim();
-      list = list.filter(e => {
-        const nameMatch = (e.name || '').toLowerCase().includes(q);
-        const shortNameMatch = (e.short_name || '').toLowerCase().includes(q);
-        const domainMatch = (e.domain || '').toLowerCase().includes(q);
-        const categoryMatch = (e.category_name || '').toLowerCase().includes(q);
-        const authorityMatch = (e.conductingAuthority || e.organization || '').toLowerCase().includes(q);
-        const descMatch = (e.description || '').toLowerCase().includes(q);
-        const tagsMatch = (e.tags || []).some((t: string) => t.toLowerCase().includes(q));
-
-        return nameMatch || shortNameMatch || domainMatch || categoryMatch || authorityMatch || descMatch || tagsMatch;
+      list = list.filter((e) => {
+        const hay = [
+          e.name,
+          e.title,
+          e.short_name,
+          e.code,
+          e.conductingAuthority,
+          e.organization,
+          e.conductingBody,
+          e.normalizedSector,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return hay.includes(q);
       });
     }
 
-    // 4. Secondary filters for Browse All tab
-    if (activeTab === 'browse') {
-      if (filterExamCategory !== 'all') {
-        list = list.filter(e => e.category_name === filterExamCategory || e.domain === filterExamCategory);
-      }
-      if (filterState !== 'all') {
-        list = list.filter(e => e.state === filterState);
-      }
-      if (filterStatus !== 'all') {
-        list = list.filter(e => (e.application_status || e.status || '').toLowerCase() === filterStatus.toLowerCase());
-      }
+    if (selectedSector !== 'All') {
+      list = list.filter((e) => e.normalizedSector.toLowerCase() === selectedSector.toLowerCase());
     }
 
-    // Branch filter can apply to both browse and find
-    if (filterBranch !== 'all') {
-      list = list.filter(e => (e.eligible_branches || []).includes(filterBranch) || (e.eligible_branches || []).includes('All Streams'));
+    if (filterEdu !== 'All') {
+      list = list.filter((e) => matchesEducationFilter(e, filterEdu));
     }
 
-    // Filter out NOT_ELIGIBLE only for Find tab if search query is empty
-    if (activeTab === 'find' && searchQuery.trim() === '') {
-      list = list.filter(e => e.matchLevel !== 'NOT_ELIGIBLE');
+    if (filterScope !== 'All') {
+      list = list.filter((e) => e.normalizedScope === filterScope);
     }
 
-    // 5. Sorting
-    if (sortBy === 'match') {
-      list.sort((a, b) => b.matchScore - a.matchScore);
-    } else if (sortBy === 'salary') {
+    if (onlyEligible) {
+      list = list.filter(
+        (e) => e.report.verdict === 'Eligible' || e.report.verdict === 'Conditionally Eligible'
+      );
+    } else if (verdictFilter !== 'All') {
+      list = list.filter((e) => e.report.verdict === verdictFilter);
+    }
+
+    if (sortBy === 'eligibility') {
+      const rank = (v: EligibilityVerdict) =>
+        v === 'Eligible' ? 3 : v === 'Conditionally Eligible' ? 2 : 1;
       list.sort((a, b) => {
-        const aSal = a.salary_information?.approx_in_hand_monthly || 0;
-        const bSal = b.salary_information?.approx_in_hand_monthly || 0;
-        return bSal - aSal;
+        if (rank(b.report.verdict) !== rank(a.report.verdict)) {
+          return rank(b.report.verdict) - rank(a.report.verdict);
+        }
+        return b.report.matchScore - a.report.matchScore;
       });
-    } else if (sortBy === 'alphabetical') {
+    } else if (sortBy === 'name') {
       list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    } else if (sortBy === 'deadline') {
+      list.sort((a, b) => {
+        const da = a.registrationWindow?.endDate || a.application_end_date || '9999-12-31';
+        const db = b.registrationWindow?.endDate || b.application_end_date || '9999-12-31';
+        return da.localeCompare(db);
+      });
     }
 
     return list;
-  };
+  }, [evaluatedExams, searchQuery, selectedSector, filterEdu, filterScope, onlyEligible, verdictFilter, sortBy]);
 
-  const processedList = getProcessedExams();
-  
-  // Split lists for the "Find" tab
-  const topRecommendations = activeTab === 'find' ? processedList.filter(e => e.matchScore >= 70) : [];
-  const otherMatches = activeTab === 'find' ? processedList.filter(e => e.matchScore < 70) : [];
+  const studentAge = calculateExactAge(profile?.dob) ?? profile?.age;
 
-  const renderExamCard = (exam: any, index: number, isTopMatch = false) => {
-    const isSaved = bookmarks.includes(exam.id) || (exam.slug && bookmarks.includes(exam.slug));
-    const salary = exam.salary_information?.approx_in_hand_monthly 
-      ? `₹${exam.salary_information.approx_in_hand_monthly.toLocaleString()}/mo` 
-      : (exam.salary_information?.pay_scale || 'N/A');
-
-    const authorityName = exam.conductingAuthority || exam.organization || 'Exam Board';
-    const targetSlug = exam.slug || exam.id;
-
-    return (
-      <div 
-        key={exam.id || exam.slug || index}
-        className={`card bg-card border flex flex-col justify-between transition-all duration-300 relative overflow-hidden rounded-xl ${
-          isTopMatch 
-            ? 'border-primary/50 shadow-[0_0_20px_rgba(var(--primary-rgb),0.15)] hover:border-primary' 
-            : 'border-border hover:border-primary/30'
-        }`}
-      >
-        {isTopMatch && (
-          <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary to-accent"></div>
-        )}
-        
-        <div className="p-6">
-          <div className="flex justify-between items-start mb-4">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="px-2.5 py-1 rounded-md text-[0.65rem] font-bold bg-background border border-border text-text-muted flex items-center">
-                <Building2 className="w-3 h-3 mr-1 text-primary" />
-                {authorityName}
-              </span>
-              {exam.domain && (
-                <span className="px-2 py-0.5 rounded text-[0.62rem] font-semibold bg-primary/10 text-primary border border-primary/20">
-                  {exam.domain}
-                </span>
-              )}
-              {exam.isCoordinatorUpdated && (
-                <span className="px-2 py-0.5 rounded text-[0.62rem] font-extrabold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Live Schedule
-                </span>
-              )}
-            </div>
-            <div className={`px-2.5 py-1 rounded-md text-[0.7rem] font-extrabold flex items-center ${
-              exam.matchScore >= 80 ? 'bg-success/10 text-success border border-success/20' : 
-              exam.matchScore >= 50 ? 'bg-warning/10 text-warning border border-warning/20' : 
-              'bg-background border border-border text-text-muted'
-            }`}>
-              {isTopMatch && <Sparkles className="w-3 h-3 mr-1" />}
-              {exam.matchScore}% Match
-            </div>
-          </div>
-          
-          <h3 className="font-extrabold text-[1.1rem] leading-snug mb-2 text-foreground group-hover:text-primary transition-colors">
-            {exam.name} <span className="text-text-muted text-sm font-semibold ml-1">({exam.short_name || exam.code})</span>
-          </h3>
-          
-          <div className="space-y-2 text-[0.8rem] text-text-muted border-b border-border/50 pb-4 mb-4 mt-4">
-            <div className="flex items-center"><Banknote className="w-4 h-4 mr-2 text-text-subtle" /> <strong>Salary:</strong> &nbsp;{salary}</div>
-            <div className="flex items-center"><UserCheck className="w-4 h-4 mr-2 text-text-subtle" /> <strong>Age Limit:</strong> &nbsp;{exam.minimum_age || exam.eligibilityRules?.ageLimit?.min || 18}-{exam.maximum_age || exam.eligibilityRules?.ageLimit?.max || 32} Years</div>
-            <div className="flex items-center"><GraduationCap className="w-4 h-4 mr-2 text-text-subtle" /> <strong>Degree:</strong> &nbsp;{exam.eligibilityRules?.degree || exam.minimum_qualification || 'Graduate'}</div>
-            
-            <div className="flex items-center justify-between flex-wrap gap-1">
-              <div className="flex items-center">
-                <Calendar className="w-4 h-4 mr-2 text-primary" /> 
-                <strong>Exam Date:</strong> &nbsp;
-                <span className="font-extrabold text-foreground">{exam.examDate || exam.exam_date || 'TBA'}</span>
-              </div>
-              
-              {exam.registrationDaysLeft != null && (
-                <span className={`px-2 py-0.5 rounded text-[0.68rem] font-bold flex items-center gap-1 ${
-                  exam.registrationDaysLeft > 0 
-                    ? 'bg-primary/10 text-primary border border-primary/20' 
-                    : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
-                }`}>
-                  <Clock className="w-3 h-3" />
-                  {exam.registrationDaysLeft > 0 ? `${exam.registrationDaysLeft} days left to apply` : 'Applications Closed'}
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center"><ShieldCheck className="w-4 h-4 mr-2 text-text-subtle" /> <strong>Status:</strong> &nbsp;
-              <span className={exam.application_status === 'Active' ? 'text-success font-bold' : ''}>{exam.application_status || 'Announced'}</span>
-            </div>
-          </div>
-
-          <div className="text-[0.75rem] bg-background/50 border border-border p-3 rounded-lg leading-relaxed text-text-muted relative overflow-hidden">
-            <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary/40 rounded-l-lg"></div>
-            <strong>Why this matches:</strong> {exam.matchingReason}
-          </div>
-        </div>
-
-        <div className="flex gap-2 p-6 pt-0 mt-auto">
-          <Link 
-            href={`/student/exams/${exam.id || targetSlug}`}
-            className={`flex-1 btn py-2.5 text-xs justify-center font-bold ${isTopMatch ? 'btn-primary' : 'bg-background hover:bg-card-hover border border-border'}`}
-          >
-            <Eye className="w-4 h-4 mr-1.5" /> View Details
-          </Link>
-          
-          <button
-            onClick={() => toggleBookmark(exam.id || exam.slug)}
-            className="px-3 py-2 rounded-lg border border-border bg-background hover:bg-card-hover transition-colors text-text-muted flex items-center justify-center"
-            title="Save Exam"
-          >
-            {isSaved ? (
-              <BookmarkCheck className="w-5 h-5 text-primary drop-shadow-[0_0_8px_rgba(var(--primary-rgb),0.5)]" />
-            ) : (
-              <Bookmark className="w-5 h-5" />
-            )}
-          </button>
-        </div>
-      </div>
-    );
+  const resetFilters = () => {
+    setSearchQuery('');
+    setSelectedSector('All');
+    setFilterEdu('All');
+    setFilterScope('All');
+    setOnlyEligible(false);
+    setVerdictFilter('All');
+    setSortBy('eligibility');
   };
 
   return (
-    <div className="space-y-8 select-none">
-      
-      {/* Header title */}
-      <div>
-        <h1 className="text-3xl md:text-4xl font-black tracking-tight flex items-center gap-3">
-          <div className="p-2.5 bg-primary/10 rounded-xl">
-            <Compass className="w-8 h-8 text-primary" />
-          </div>
-          Discover Competitive Exams
-        </h1>
-        <p className="text-sm md:text-base text-text-muted mt-2 max-w-2xl">
-          Dynamic repository matching your qualifications against verified national, central, and PSU competitive opportunities.
-        </p>
-      </div>
-
-      {/* Stream/Category Filter Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-        <span className="text-xs font-bold text-text-muted shrink-0 mr-1 flex items-center gap-1">
-          <Filter className="w-3.5 h-3.5" /> Stream:
-        </span>
-        {STREAM_CATEGORY_PILLS.map((pill) => (
-          <button
-            key={pill}
-            onClick={() => setSelectedStreamPill(pill)}
-            className={`px-4 py-2 rounded-full text-xs font-bold transition-all shrink-0 border ${
-              selectedStreamPill === pill
-                ? 'bg-primary text-white border-primary shadow-sm shadow-primary/20 scale-[1.02]'
-                : 'bg-card text-text-muted hover:text-foreground border-border hover:border-primary/40'
-            }`}
-          >
-            {pill}
-          </button>
-        ))}
-      </div>
-
-      {/* Keyword Search & Reactive Controls */}
-      <div className="card bg-card border border-border p-4 flex flex-col md:flex-row items-center gap-4">
-        <div className="relative flex-1 w-full">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-text-subtle" />
-          <input
-            type="text"
-            placeholder="Search by title, authority (IIT, UPSC, ISRO, SSC), domain, or keywords..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-background border border-border rounded-lg pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-primary font-medium"
-          />
+    <div className="space-y-6 select-none pb-12">
+      {/* Header + Active Profile Strip */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-6">
+        <div>
+          <h1 className="text-2xl md:text-3xl font-black tracking-tight flex items-center gap-3 text-foreground">
+            <div className="p-2 bg-primary/10 rounded-xl border border-primary/20">
+              <Compass className="w-6 h-6 text-primary" />
+            </div>
+            Exam Discovery &amp; Live Eligibility Checker
+          </h1>
+          <p className="text-xs md:text-sm text-text-muted mt-1.5 max-w-2xl">
+            Every exam is evaluated deterministically against your profile (Age, Category Relaxation, Education Status, Stream &amp; Marks). Click <strong>&ldquo;Why?&rdquo;</strong> on any card to inspect the rule checklist.
+          </p>
         </div>
 
-        <div className="flex items-center gap-3 w-full md:w-auto">
-          <div className="flex items-center gap-2 w-full md:w-auto">
-            <label className="text-xs font-bold text-text-muted whitespace-nowrap">Sort:</label>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="bg-background border border-border rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-primary font-semibold w-full md:w-auto"
-            >
-              <option value="match">Highest Match Score</option>
-              <option value="salary">Estimated In-Hand Pay</option>
-              <option value="alphabetical">Exam Name (A-Z)</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs Switcher */}
-      <div className="flex border-b border-border">
-        <button
-          onClick={() => { setActiveTab('find'); }}
-          className={`px-8 py-3.5 font-bold text-sm transition-all duration-300 border-b-2 -mb-[2px] ${
-            activeTab === 'find' 
-              ? 'border-primary text-primary bg-primary/5' 
-              : 'border-transparent text-text-muted hover:text-foreground hover:bg-card-hover/50'
-          }`}
-        >
-          🔍 Recommended For You ({activeTab === 'find' ? processedList.length : exams.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('browse')}
-          className={`px-8 py-3.5 font-bold text-sm transition-all duration-300 border-b-2 -mb-[2px] ${
-            activeTab === 'browse' 
-              ? 'border-primary text-primary bg-primary/5' 
-              : 'border-transparent text-text-muted hover:text-foreground hover:bg-card-hover/50'
-          }`}
-        >
-          📂 Explore All Catalog ({exams.length})
-        </button>
-      </div>
-
-      {/* ==================== FILTERS BAR (For Browse All) ==================== */}
-      {activeTab === 'browse' && (
-        <div className="card bg-card border border-border p-5 grid grid-cols-1 md:grid-cols-6 gap-4">
-          {/* Keyword Search */}
-          <div className="space-y-1.5 col-span-1 md:col-span-2">
-            <label className="text-xs font-bold text-text-muted">Keyword Search</label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-subtle" />
-              <input
-                type="text"
-                placeholder="Search UPSC, GATE, Science, etc..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-background border border-border rounded-lg pl-9 pr-4 py-2 text-sm focus:outline-none focus:border-primary font-semibold"
-              />
+        {/* Active Profile Pill */}
+        <div className="flex items-center gap-3 bg-card border border-border rounded-xl px-4 py-2.5 shadow-xs shrink-0">
+          <div className="text-xs">
+            <div className="font-extrabold text-foreground flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5 text-primary" />
+              <span>{profile.fullName || 'Student'}</span>
+              <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[0.65rem] font-black">
+                {profile.category || 'GENERAL'}
+              </span>
+            </div>
+            <div className="text-[0.7rem] text-text-muted mt-0.5">
+              {studentAge ? `${studentAge} yrs` : 'Age —'} • {profile.highestEducation || profile.education || 'Graduate'} ({profile.educationStatus || profile.status || 'Completed'}) • {profile.domicileState || profile.state || 'All India'}
             </div>
           </div>
+          <Link
+            href="/student/profile?edit=true"
+            className="btn btn-secondary py-1.5 px-3 text-[0.7rem] font-bold shrink-0"
+          >
+            Edit Profile
+          </Link>
+        </div>
+      </div>
 
-          {/* Education Filter */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-text-muted">Education Degree</label>
+      {/* Live Eligibility Summary Counters */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setOnlyEligible(false);
+            setVerdictFilter('All');
+          }}
+          className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+            !onlyEligible && verdictFilter === 'All'
+              ? 'border-primary bg-primary/5'
+              : 'border-border bg-card hover:border-primary/40'
+          }`}
+        >
+          <span className="text-[0.68rem] font-bold uppercase text-text-muted block">Total Exams</span>
+          <strong className="text-xl font-black text-foreground">{counts.total}</strong>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setOnlyEligible(false);
+            setVerdictFilter('Eligible');
+          }}
+          className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+            verdictFilter === 'Eligible'
+              ? 'border-emerald-500 bg-emerald-500/10'
+              : 'border-border bg-card hover:border-emerald-500/40'
+          }`}
+        >
+          <span className="text-[0.68rem] font-bold uppercase text-emerald-600 dark:text-emerald-400 block">
+            Eligible Now
+          </span>
+          <strong className="text-xl font-black text-foreground">{counts.eligible}</strong>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setOnlyEligible(false);
+            setVerdictFilter('Conditionally Eligible');
+          }}
+          className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+            verdictFilter === 'Conditionally Eligible'
+              ? 'border-amber-500 bg-amber-500/10'
+              : 'border-border bg-card hover:border-amber-500/40'
+          }`}
+        >
+          <span className="text-[0.68rem] font-bold uppercase text-amber-600 dark:text-amber-400 block">
+            Conditionally Eligible
+          </span>
+          <strong className="text-xl font-black text-foreground">{counts.conditional}</strong>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setOnlyEligible(false);
+            setVerdictFilter('Not Eligible');
+          }}
+          className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+            verdictFilter === 'Not Eligible'
+              ? 'border-red-500 bg-red-500/10'
+              : 'border-border bg-card hover:border-red-500/40'
+          }`}
+        >
+          <span className="text-[0.68rem] font-bold uppercase text-red-600 dark:text-red-400 block">
+            Not Eligible / Future
+          </span>
+          <strong className="text-xl font-black text-foreground">{counts.notEligible}</strong>
+        </button>
+      </div>
+
+      {/* Multi-Filter Control Panel */}
+      <div className="card bg-card border border-border rounded-2xl p-4 md:p-5 space-y-4">
+        <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
+          {/* Search Input */}
+          <div className="relative flex-1">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-text-subtle" />
+            <input
+              type="text"
+              placeholder="Search by exam name or conducting body (e.g. UPSC, GATE, GPSC, NTA, IIM)..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-background border border-border rounded-xl pl-10 pr-4 py-2.5 text-sm font-medium focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          {/* Show Only Eligible Exams Toggle */}
+          <label className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-border bg-background cursor-pointer hover:border-primary/40 shrink-0">
+            <input
+              type="checkbox"
+              checked={onlyEligible}
+              onChange={(e) => {
+                setOnlyEligible(e.target.checked);
+                if (e.target.checked) setVerdictFilter('All');
+              }}
+              className="w-4 h-4 accent-primary cursor-pointer"
+            />
+            <span className="text-xs font-extrabold text-foreground">Show Only Eligible Exams</span>
+          </label>
+        </div>
+
+        {/* Filter Dropdowns */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="space-y-1">
+            <label className="text-[0.68rem] font-bold uppercase text-text-muted">Sector / Category</label>
+            <select
+              value={selectedSector}
+              onChange={(e) => setSelectedSector(e.target.value)}
+              className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-primary"
+            >
+              {SECTOR_OPTIONS.map((sec) => (
+                <option key={sec} value={sec}>
+                  {sec === 'All' ? 'All Sectors' : sec}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[0.68rem] font-bold uppercase text-text-muted">Education Level</label>
             <select
               value={filterEdu}
               onChange={(e) => setFilterEdu(e.target.value)}
-              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary font-semibold"
+              className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-primary"
             >
-              <option value="all">All Degrees</option>
-              <option value="B.Tech">B.Tech / Engineering</option>
-              <option value="Graduate">Graduate (Any Stream)</option>
-              <option value="12th">12th Pass</option>
-              <option value="10th">10th Pass</option>
+              {EDU_LEVEL_OPTIONS.map((lvl) => (
+                <option key={lvl} value={lvl}>
+                  {lvl === 'All' ? 'All Education Levels' : lvl}
+                </option>
+              ))}
             </select>
           </div>
 
-          {/* Sort selection */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-text-muted">Sort By</label>
+          <div className="space-y-1">
+            <label className="text-[0.68rem] font-bold uppercase text-text-muted">State / National</label>
             <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary font-semibold"
+              value={filterScope}
+              onChange={(e) => setFilterScope(e.target.value)}
+              className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-primary"
             >
-              <option value="match">Highest Match Score</option>
-              <option value="salary">Estimated In-Hand Pay</option>
-              <option value="alphabetical">Exam Name (A-Z)</option>
+              {SCOPE_OPTIONS.map((sc) => (
+                <option key={sc} value={sc}>
+                  {sc === 'All' ? 'All (National & State)' : sc === 'National' ? 'National (All India)' : 'State Level (State PSC)'}
+                </option>
+              ))}
             </select>
           </div>
 
-          {/* Exam Category Filter */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-text-muted">Exam Sector</label>
+          <div className="space-y-1">
+            <label className="text-[0.68rem] font-bold uppercase text-text-muted">Eligibility Status</label>
             <select
-              value={filterExamCategory}
-              onChange={(e) => setFilterExamCategory(e.target.value)}
-              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary font-semibold"
+              value={onlyEligible ? 'EligibleGroup' : verdictFilter}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === 'EligibleGroup') {
+                  setOnlyEligible(true);
+                  setVerdictFilter('All');
+                } else {
+                  setOnlyEligible(false);
+                  setVerdictFilter(v as any);
+                }
+              }}
+              className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-primary"
             >
-              <option value="all">All Sectors</option>
-              <option value="Engineering">Engineering</option>
-              <option value="Medical">Medical</option>
-              <option value="Civil Services">Civil Services</option>
-              <option value="Banking">Banking</option>
-              <option value="Defence">Defence</option>
-              <option value="Railway">Railway</option>
+              <option value="All">All Statuses</option>
+              <option value="Eligible">Eligible Only</option>
+              <option value="Conditionally Eligible">Conditionally Eligible</option>
+              <option value="Not Eligible">Not Eligible</option>
             </select>
           </div>
 
-          {/* Branch Filter */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-text-muted">Branch / Stream</label>
-            <select
-              value={filterBranch}
-              onChange={(e) => setFilterBranch(e.target.value)}
-              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary font-semibold"
-            >
-              <option value="all">All Branches</option>
-              <option value="Computer Science">Computer Science</option>
-              <option value="Mechanical">Mechanical</option>
-              <option value="Civil">Civil</option>
-              <option value="Electrical">Electrical</option>
-              <option value="Electronics">Electronics</option>
-              <option value="Commerce">Commerce</option>
-              <option value="Arts">Arts</option>
-              <option value="Science">Science</option>
-            </select>
+          <div className="space-y-1">
+            <label className="text-[0.68rem] font-bold uppercase text-text-muted">Sort Order</label>
+            <div className="flex gap-2">
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-primary"
+              >
+                <option value="eligibility">Eligibility First</option>
+                <option value="deadline">Application Cycle</option>
+                <option value="name">Exam Name (A–Z)</option>
+              </select>
+              <button
+                type="button"
+                onClick={resetFilters}
+                title="Reset all filters"
+                className="px-2.5 py-2 rounded-xl border border-border bg-background hover:bg-card-hover text-text-muted hover:text-foreground cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
+        </div>
+      </div>
 
-          {/* State Domicile Filter */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-text-muted">State</label>
-            <select
-              value={filterState}
-              onChange={(e) => setFilterState(e.target.value)}
-              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary font-semibold"
-            >
-              <option value="all">All India / Central</option>
-              <option value="Delhi">Delhi</option>
-              <option value="Maharashtra">Maharashtra</option>
-              <option value="Uttar Pradesh">Uttar Pradesh</option>
-              <option value="Karnataka">Karnataka</option>
-              <option value="Tamil Nadu">Tamil Nadu</option>
-            </select>
-          </div>
+      {/* Results Grid */}
+      {loading ? (
+        <div className="card bg-card border border-border rounded-2xl p-12 text-center text-xs font-semibold text-text-muted">
+          Loading competitive exams and running eligibility checks...
+        </div>
+      ) : filteredExams.length === 0 ? (
+        <div className="card bg-card border border-border rounded-2xl p-12 text-center space-y-3">
+          <SlidersHorizontal className="w-10 h-10 text-text-subtle mx-auto" />
+          <h3 className="text-base font-extrabold text-foreground">No matching exams found</h3>
+          <p className="text-xs text-text-muted max-w-md mx-auto">
+            Try clearing one or more filters, disabling &ldquo;Show Only Eligible Exams&rdquo;, or updating your Student Profile.
+          </p>
+          <button onClick={resetFilters} className="btn btn-secondary py-2 px-4 text-xs font-bold cursor-pointer">
+            Reset Filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredExams.map((exam) => {
+            const { report } = exam;
+            const isSaved = bookmarks.includes(exam.id) || (exam.slug && bookmarks.includes(exam.slug));
+            const authority = exam.conductingAuthority || exam.organization || 'Exam Board';
+            const regStart = exam.registrationWindow?.startDate || exam.application_start_date || 'TBA';
+            const regEnd = exam.registrationWindow?.endDate || exam.application_end_date || 'TBA';
+            const cycleText = regStart !== 'TBA' ? `${regStart} → ${regEnd}` : exam.application_status || 'Annual Cycle';
 
-          {/* Exam Status Filter */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-text-muted">Status</label>
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary font-semibold"
-            >
-              <option value="all">All Statuses</option>
-              <option value="active">Active (Apply Now)</option>
-              <option value="upcoming">Upcoming</option>
-              <option value="closed">Closed</option>
-            </select>
-          </div>
+            const VerdictIcon =
+              report.verdict === 'Eligible'
+                ? CheckCircle2
+                : report.verdict === 'Conditionally Eligible'
+                ? AlertTriangle
+                : XCircle;
+            const badgeStyle =
+              report.verdict === 'Eligible'
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                : report.verdict === 'Conditionally Eligible'
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                : 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30';
+
+            return (
+              <div
+                key={exam.id || exam.slug}
+                className="card bg-card border border-border rounded-2xl p-5 flex flex-col justify-between hover:border-primary/40 transition-all shadow-xs"
+              >
+                <div className="space-y-3.5">
+                  {/* Top Row: Tags + Live Eligibility Badge */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      <span className="px-2 py-0.5 rounded-md text-[0.65rem] font-bold bg-background border border-border text-text-muted">
+                        {exam.normalizedSector}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-[0.65rem] font-bold bg-background border border-border text-text-muted">
+                        {exam.normalizedScope}
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[0.68rem] font-extrabold border flex items-center gap-1 shrink-0 ${badgeStyle}`}
+                    >
+                      <VerdictIcon className="w-3 h-3 shrink-0" />
+                      {report.verdict}
+                    </span>
+                  </div>
+
+                  {/* Title & Conducting Body */}
+                  <div>
+                    <h3 className="text-base font-black text-foreground leading-snug">
+                      {exam.name}
+                    </h3>
+                    <p className="text-xs font-semibold text-text-muted mt-1 flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-primary shrink-0" />
+                      <span className="truncate">{authority}</span>
+                    </p>
+                  </div>
+
+                  {/* Metadata Grid */}
+                  <div className="space-y-1.5 text-xs text-text-muted bg-background/70 border border-border/70 rounded-xl p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5">
+                        <GraduationCap className="w-3.5 h-3.5 text-text-subtle" /> Level:
+                      </span>
+                      <strong className="text-foreground text-right truncate">
+                        {exam.normalizedScope} • {(exam.qualification_levels || ['Graduation'])[0]}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-text-subtle" /> Window:
+                      </span>
+                      <strong className="text-foreground text-right truncate">{cycleText}</strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5">
+                        <UserCheck className="w-3.5 h-3.5 text-text-subtle" /> Age Cap:
+                      </span>
+                      <strong className="text-foreground">
+                        {report.effectiveMinAge}–{report.effectiveMaxAge >= 90 ? 'No Limit' : `${report.effectiveMaxAge} yrs`}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {/* Deterministic Summary + What-If Pill */}
+                  <div className="space-y-2">
+                    <p className="text-xs text-text-muted leading-relaxed line-clamp-2">
+                      {report.summaryReason}
+                    </p>
+                    {report.nearMiss && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-primary/5 border border-primary/20 text-[0.7rem] font-bold text-primary flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{report.nearMiss.headline}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Card Actions */}
+                <div className="pt-4 mt-4 border-t border-border flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWhyTarget({ exam, report })}
+                    className="btn py-2 px-3 rounded-xl border border-border bg-background hover:bg-card-hover text-xs font-extrabold text-foreground flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5 text-primary" /> Why?
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDetailModalExam(exam)}
+                    className="flex-1 btn btn-primary py-2 px-3 rounded-xl text-xs font-bold justify-center flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> Exam Overview
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => toggleBookmark(exam.id || exam.slug)}
+                    className="p-2 rounded-xl border border-border bg-background hover:bg-card-hover text-text-muted transition-colors cursor-pointer"
+                    title={isSaved ? 'Remove Bookmark' : 'Save Exam'}
+                    aria-label={isSaved ? 'Remove Bookmark' : 'Save Exam'}
+                  >
+                    {isSaved ? (
+                      <BookmarkCheck className="w-4 h-4 text-primary" />
+                    ) : (
+                      <Bookmark className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* ==================== VACANCY GRID ==================== */}
-      {activeTab === 'find' && (
-        <div className="space-y-10">
-          {topRecommendations.length > 0 && (
-            <section>
-              <div className="flex items-center gap-2 mb-5">
-                <Sparkles className="w-5 h-5 text-primary" />
-                <h2 className="text-xl font-bold tracking-tight">Top Recommended Matches</h2>
-                <span className="text-xs text-text-muted font-normal ml-2">({topRecommendations.length} opportunities)</span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {topRecommendations.map((exam, i) => renderExamCard(exam, i, true))}
-              </div>
-            </section>
-          )}
+      {/* "Why?" Rule-by-Rule Breakdown Drawer */}
+      <EligibilityWhyDrawer
+        exam={whyTarget?.exam || null}
+        report={whyTarget?.report || null}
+        onClose={() => setWhyTarget(null)}
+      />
 
-          {otherMatches.length > 0 && (
-            <section>
-              <div className="flex items-center gap-2 mb-5">
-                <h2 className="text-lg font-bold tracking-tight text-text-muted">Other Opportunities</h2>
-                <div className="flex-1 h-px bg-border/50 ml-4"></div>
+      {/* Exam Detail Modal (Syllabus Overview, Exam Pattern & Official Links) */}
+      {detailModalExam && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${detailModalExam.name} details`}
+        >
+          <div className="bg-card border border-border rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="sticky top-0 bg-card/95 backdrop-blur-md border-b border-border px-6 py-4 flex items-start justify-between gap-4">
+              <div>
+                <span className="text-[0.65rem] font-extrabold uppercase tracking-wider text-primary">
+                  {detailModalExam.conductingAuthority || detailModalExam.organization}
+                </span>
+                <h2 className="text-lg font-black text-foreground mt-0.5">{detailModalExam.name}</h2>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 opacity-95">
-                {otherMatches.map((exam, i) => renderExamCard(exam, i, false))}
-              </div>
-            </section>
-          )}
-
-          {topRecommendations.length === 0 && otherMatches.length === 0 && (
-            <div className="card bg-card border border-border p-12 text-center text-text-muted select-none rounded-xl">
-              <SlidersHorizontal className="w-12 h-12 text-text-subtle mx-auto mb-3" />
-              <h4 className="font-bold text-base text-foreground mb-1">No matching exams found</h4>
-              <p className="text-xs">Adjust your search keyword or selected category filter.</p>
+              <button
+                type="button"
+                onClick={() => setDetailModalExam(null)}
+                className="p-2 rounded-lg border border-border bg-background hover:bg-card-hover text-text-muted cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-          )}
+
+            <div className="p-6 space-y-5 text-xs">
+              <p className="text-sm text-text-muted leading-relaxed">{detailModalExam.description}</p>
+
+              {/* Quick Pattern */}
+              {Array.isArray(detailModalExam.exam_pattern) && detailModalExam.exam_pattern.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-primary" /> Exam Pattern
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {detailModalExam.exam_pattern.map((pat: any, idx: number) => (
+                      <div key={idx} className="p-3 rounded-xl bg-background border border-border">
+                        <strong className="text-foreground block">{pat.section}</strong>
+                        <span className="text-text-muted">
+                          {pat.questions} Questions • {pat.marks} Marks • {pat.duration}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Syllabus Overview */}
+              {Array.isArray(detailModalExam.syllabusTree) && detailModalExam.syllabusTree.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                    <BookOpen className="w-4 h-4 text-primary" /> Syllabus Overview
+                  </h3>
+                  <div className="space-y-2">
+                    {detailModalExam.syllabusTree.map((sub, idx) => (
+                      <div key={idx} className="p-3.5 rounded-xl bg-background border border-border space-y-1.5">
+                        <strong className="text-foreground block">{sub.subject}</strong>
+                        <ul className="list-disc pl-4 space-y-0.5 text-text-muted">
+                          {(sub.units || []).map((u, ui) => (
+                            <li key={ui}>
+                              <span className="font-semibold text-foreground">{u.name}</span>
+                              {u.weightage ? ` (${u.weightage})` : ''}: {(u.topics || []).slice(0, 3).join(', ')}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Selection Process & Official Link */}
+              <div className="p-4 rounded-xl bg-background border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="text-[0.65rem] font-bold uppercase text-text-subtle block">Official Portal</span>
+                  <a
+                    href={detailModalExam.officialWebsite || detailModalExam.official_website || '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-bold text-primary hover:underline flex items-center gap-1 mt-0.5"
+                  >
+                    {detailModalExam.officialWebsite || detailModalExam.official_website || 'Official Website'}
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ex = detailModalExam;
+                      setDetailModalExam(null);
+                      setWhyTarget({ exam: ex, report: ex.report });
+                    }}
+                    className="btn btn-secondary py-2 px-3 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5 text-primary" /> Why? Breakdown
+                  </button>
+                  <Link
+                    href={`/student/exams/${detailModalExam.slug || detailModalExam.id}`}
+                    className="btn btn-primary py-2 px-4 text-xs font-bold flex items-center gap-1.5"
+                  >
+                    Full Syllabus &amp; PYQs
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
-
-      {activeTab === 'browse' && (
-        <>
-          {processedList.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {processedList.map((exam, i) => renderExamCard(exam, i, exam.matchScore >= 80))}
-            </div>
-          ) : (
-            <div className="card bg-card border border-border p-12 text-center text-text-muted select-none rounded-xl">
-              <SlidersHorizontal className="w-12 h-12 text-text-subtle mx-auto mb-3" />
-              <h4 className="font-bold text-base text-foreground mb-1">No matching exams found</h4>
-              <p className="text-xs">Adjust your search parameters or check your onboarding preferences.</p>
-            </div>
-          )}
-        </>
-      )}
-
     </div>
   );
 }

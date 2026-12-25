@@ -16,27 +16,39 @@ export async function fetchCatalogData() {
   try {
     const [
       { data: categories },
-      { data: exams },
+      { data: exams, error: examsErr },
+      { data: examDates },
       { data: educationHierarchy }
     ] = await Promise.all([
       supabaseAdmin.from('exam_categories').select('*'),
-      supabaseAdmin.from('exams').select(`
-        *,
-        category_name:exam_categories(name),
-        category_slug:exam_categories(slug),
-        exam_eligibility(*),
-        exam_dates(*),
-        exam_categories_mapping(exam_categories(id, name, slug)),
-        exam_education_levels(master_education_levels(id, name)),
-        exam_degrees(master_degrees(id, name)),
-        exam_branches(master_branches(id, name)),
-        exam_interests_mapping(master_interests(id, name)),
-        exam_career_goals_mapping(master_career_goals(id, name))
-      `).eq('verification_status', 'VERIFIED'),
+      supabaseAdmin
+        .from('exams')
+        .select(`
+          *,
+          category_name:exam_categories(name),
+          category_slug:exam_categories(slug),
+          exam_eligibility(*)
+        `)
+        .eq('verification_status', 'VERIFIED'),
+      supabaseAdmin.from('exam_dates').select('*'),
       supabaseAdmin.from('education_hierarchy').select('*')
     ]);
 
-    return { categories, exams, educationHierarchy };
+    if (examsErr) {
+      console.error('Error fetching exams in fetchCatalogData:', examsErr.message);
+    }
+
+    const datesByExamId = new Map<string, any>();
+    for (const d of examDates || []) {
+      if (d.exam_id) datesByExamId.set(d.exam_id, d);
+    }
+
+    const enrichedExams = (exams || []).map((e: any) => ({
+      ...e,
+      exam_dates: datesByExamId.has(e.id) ? [datesByExamId.get(e.id)] : [],
+    }));
+
+    return { categories, exams: enrichedExams, educationHierarchy };
   } catch (error) {
     console.error('Error in fetchCatalogData:', error);
     return null;
@@ -58,25 +70,79 @@ export async function saveUserProfileAdmin(userId: string, data: any) {
       return false;
     }
 
-    // 1. Update basic demographics in student_profiles
-    const profileData = {
+    // 0.5 Ensure public.users row exists (FK requirement for student_profiles) and update full_name
+    const { data: existingUser } = await supabaseAdmin
+      .from('users')
+      .select('id')
+      .eq('id', userId)
+      .maybeSingle();
+
+    const cleanFullName = data.fullName && String(data.fullName).trim()
+      ? String(data.fullName).trim()
+      : session.user.user_metadata?.full_name || 'Aarav Patel';
+
+    if (existingUser) {
+      if (data.fullName && String(data.fullName).trim()) {
+        await supabaseAdmin
+          .from('users')
+          .update({ full_name: cleanFullName })
+          .eq('id', userId);
+      }
+    } else if (session.user.email) {
+      await supabaseAdmin
+        .from('users')
+        .upsert([{
+          id: userId,
+          email: session.user.email,
+          full_name: cleanFullName,
+          role: 'student',
+          is_active: true,
+        }], { onConflict: 'id' });
+    }
+
+    // 1. Update student_profiles mapped to exact existing Postgres columns
+    const rawScore = parseFloat(String(data.percentage ?? data.cgpa ?? '')) || null;
+    const isCgpa = data.scoreType === 'CGPA' || (rawScore !== null && rawScore > 0 && rawScore <= 10);
+    const pctAggregate = rawScore !== null ? (isCgpa ? Number((rawScore * 9.5).toFixed(2)) : rawScore) : null;
+    const cgpaVal = rawScore !== null ? (isCgpa ? rawScore : Number((rawScore / 9.5).toFixed(2))) : null;
+
+    const liveProfileData = {
       user_id: userId,
-      date_of_birth: data.dob,
-      category: data.category,
-      state: data.state,
-      highest_qualification: data.degreeName,
-      stream: data.branchName,
-      percentage_aggregate: parseFloat(data.cgpa) || null
+      date_of_birth: data.dob || null,
+      category: (data.category || 'GENERAL').toUpperCase(),
+      state: data.domicileState || data.state || null,
+      highest_qualification: data.highestEducation || data.educationLevelName || data.degreeName || null,
+      education_level: data.highestEducation || data.educationLevelName || null,
+      degree: data.degreeName || data.degree || null,
+      branch: data.stream || data.branchName || data.branch || null,
+      stream: data.stream || data.branchName || null,
+      graduation_status: data.educationStatus || data.status || null,
+      semester: data.currentYear || data.educationStatus || data.semester || null,
+      percentage_aggregate: pctAggregate,
+      cgpa: cgpaVal,
+      target_exam_categories: Array.isArray(data.targetSectors) ? data.targetSectors : [],
+      interests: Array.isArray(data.targetSectors) ? data.targetSectors : [],
+      career_goal: data.goalName || data.goal || null,
+      preferred_language: data.language || null,
     };
 
-    const { data: existingProfile } = await supabaseAdmin.from('student_profiles').select('id').eq('user_id', userId).maybeSingle();
-    
+    const { data: existingProfile } = await supabaseAdmin
+      .from('student_profiles')
+      .select('id')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
     let spErr;
     if (existingProfile) {
-      const { error } = await supabaseAdmin.from('student_profiles').update(profileData).eq('user_id', userId);
+      const { error } = await supabaseAdmin
+        .from('student_profiles')
+        .update(liveProfileData)
+        .eq('id', existingProfile.id);
       spErr = error;
     } else {
-      const { error } = await supabaseAdmin.from('student_profiles').insert([profileData]);
+      const { error } = await supabaseAdmin.from('student_profiles').insert([liveProfileData]);
       spErr = error;
     }
     if (spErr) throw spErr;
@@ -215,21 +281,39 @@ export async function getUserProfileAdmin(userId: string) {
 
     const completeness = Math.min(100, Math.round(((eduData ? 40 : 0) + (prefData ? 30 : 0) + (goalsData ? 30 : 0)) || (profile ? 50 : 0)));
 
+    const rawPct = profile?.percentage_aggregate;
+    const rawCgpa = profile?.cgpa;
+    const inferredScoreType = rawCgpa && Number(rawCgpa) <= 10 ? 'CGPA' : (profile?.score_type || 'Percentage');
+    const displayScore = inferredScoreType === 'CGPA' && rawCgpa ? rawCgpa : (rawPct ?? rawCgpa ?? '');
+
     return {
-      fullName: userRecord ? userRecord.full_name : 'Aspirant',
-      dob: profile?.date_of_birth,
+      fullName: userRecord ? userRecord.full_name : 'Aarav Patel',
+      dob: profile?.date_of_birth || '',
       category: profile?.category || 'GENERAL',
-      education: eduData?.master_education_levels?.name || profile?.highest_qualification,
+      education: profile?.education_level || eduData?.master_education_levels?.name || profile?.highest_qualification || '',
+      highestEducation: profile?.education_level || profile?.highest_qualification || eduData?.master_education_levels?.name || '',
       educationLevelId: eduData?.education_level_id || '',
-      branch: eduData?.master_branches?.name || profile?.stream,
+      educationStatus: profile?.graduation_status || profile?.education_status || eduData?.status || 'Completed',
+      status: profile?.graduation_status || profile?.education_status || eduData?.status || 'Completed',
+      currentYear: profile?.semester || profile?.current_year || eduData?.semester || 'Completed',
+      branch: profile?.branch || eduData?.master_branches?.name || profile?.stream || '',
+      stream: profile?.stream || profile?.branch || eduData?.master_branches?.name || '',
       branchId: eduData?.branch_id || '',
-      degree: eduData?.master_degrees?.name || profile?.highest_qualification,
+      degree: profile?.degree || eduData?.master_degrees?.name || profile?.highest_qualification || '',
       degreeId: eduData?.degree_id || '',
-      cgpa: profile?.percentage_aggregate,
+      cgpa: displayScore,
+      percentage: displayScore,
+      scoreType: inferredScoreType,
+      targetSectors: (profile?.target_sectors && profile.target_sectors.length > 0)
+        ? profile.target_sectors
+        : (profile?.target_exam_categories && profile.target_exam_categories.length > 0)
+        ? profile.target_exam_categories
+        : [],
       interests: interestsData && interestsData.length > 0 ? interestsData.map((i: any) => i.interest_id) : (profile?.target_exam_categories || []),
-      interestNames: interestsData && interestsData.length > 0 ? interestsData.map((i: any) => i.master_interests?.name) : [],
+      interestNames: interestsData && interestsData.length > 0 ? interestsData.map((i: any) => i.master_interests?.name) : (profile?.target_exam_categories || []),
       target_exam_categories: profile?.target_exam_categories || [],
-      state: profile?.state,
+      state: profile?.state || '',
+      domicileState: profile?.state || 'All India',
       class10Marks: academicData?.find((a: any) => a.master_education_levels?.name === 'Class 10')?.score_value || null,
       class12Marks: academicData?.find((a: any) => a.master_education_levels?.name === 'Class 12')?.score_value || null,
       scienceCombo: class12Edu?.master_branches?.name || null,
@@ -292,10 +376,8 @@ export async function addOrUpdateExamAdmin(payload: any, id?: string) {
     const examPayload = {
       name: payload.name,
       short_name: payload.short_name,
-      slug: payload.slug || payload.short_name.toLowerCase().replace(/[^a-z0-9]/g, '-'),
       organization: payload.organization,
-      exam_level: payload.exam_level,
-      status: payload.status,
+      application_status: payload.status || 'Active',
       official_website: payload.official_website,
       verification_status: 'VERIFIED',
       ...(categoryId ? { category_id: categoryId } : {})

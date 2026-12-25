@@ -55,6 +55,18 @@ export async function proxy(request: NextRequest) {
   }
 
   const path = request.nextUrl.pathname;
+
+  // Always allow public SEO, metadata, and manifest endpoints
+  if (
+    path === '/robots.txt' ||
+    path === '/sitemap.xml' ||
+    path === '/site.webmanifest' ||
+    path.startsWith('/opengraph-image') ||
+    path.startsWith('/twitter-image')
+  ) {
+    return response;
+  }
+
   const isGuest = request.cookies.get('udanpath_guest')?.value === 'true';
   const isCoordDemo = request.cookies.get('udanpath_coordinator_demo')?.value === 'true' || request.cookies.get('udanpath_role')?.value === 'coordinator';
 

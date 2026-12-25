@@ -4,7 +4,7 @@ import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Exam, getExamBySlug, getExams } from '@/lib/examsData';
-import { evaluateEligibility } from '@/lib/eligibility';
+import { evaluateDetailedEligibility } from '@/lib/eligibilityChecker';
 import { supabase } from '@/lib/supabaseClient';
 import { getUserBookmarks, toggleUserBookmark } from '@/lib/dbService';
 import { notifyExamSaved } from '@/lib/notificationService';
@@ -33,11 +33,15 @@ export default function ExamDetail({ params }: ExamDetailProps) {
   const [exam, setExam] = useState<Exam | null>(null);
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<any>({
-    fullName: 'Gauswami Ashish',
+    fullName: 'Aarav Patel',
+    dob: '2004-08-18',
     category: 'GENERAL',
-    education: 'B.Tech',
-    branch: 'Computer Engineering',
-    cgpa: 8.2,
+    highestEducation: 'B.Tech/B.E.',
+    educationStatus: 'Pursuing (Final Year)',
+    stream: 'Engineering/CS',
+    percentage: '8.4',
+    scoreType: 'CGPA',
+    domicileState: 'Gujarat',
   });
 
   const [activeTab, setActiveTab] = useState('overview');
@@ -110,8 +114,8 @@ export default function ExamDetail({ params }: ExamDetailProps) {
     if (localProf) {
       try {
         const parsed = JSON.parse(localProf);
-        if (!parsed.fullName || parsed.fullName.includes('Aarav') || parsed.fullName.includes('Demo Aspirant') || parsed.isGuest) {
-          parsed.fullName = 'Gauswami Ashish';
+        if (!parsed.fullName) {
+          parsed.fullName = 'Aarav Patel';
           localStorage.setItem('udanpath_onboarding_profile', JSON.stringify(parsed));
         }
         setProfile(parsed);
@@ -254,7 +258,7 @@ export default function ExamDetail({ params }: ExamDetailProps) {
     return String(p.year) === pyqYear;
   });
 
-  const eligibilityReport = evaluateEligibility(exam, profile);
+  const detailedEligibility = evaluateDetailedEligibility(exam, profile);
 
   const tabs = [
     { id: 'overview', label: 'Overview & Timeline' },
@@ -678,41 +682,98 @@ export default function ExamDetail({ params }: ExamDetailProps) {
       {/* Tab: Eligibility */}
       {activeTab === 'eligibility' && (
         <div className="card bg-card border border-border p-6 rounded-2xl space-y-6">
-          <h3 className="text-base font-extrabold border-b border-border pb-3 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-primary" /> Personalized Eligibility Assessment
-          </h3>
+          <div className="flex items-center justify-between flex-wrap gap-3 border-b border-border pb-3">
+            <h3 className="text-base font-extrabold flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-primary" /> Deterministic Eligibility Breakdown
+            </h3>
+            <Link
+              href="/student/profile?edit=true"
+              className="text-xs font-bold text-primary hover:underline"
+            >
+              Update Student Profile →
+            </Link>
+          </div>
 
           <div className={`p-5 rounded-xl border flex flex-col gap-2 ${
-            eligibilityReport.status !== 'NOT_ELIGIBLE' 
-              ? 'bg-emerald-500/10 border-emerald-500/30' 
+            detailedEligibility.verdict === 'Eligible'
+              ? 'bg-emerald-500/10 border-emerald-500/30'
+              : detailedEligibility.verdict === 'Conditionally Eligible'
+              ? 'bg-amber-500/10 border-amber-500/30'
               : 'bg-red-500/10 border-red-500/30'
           }`}>
             <div className="flex justify-between items-center">
               <strong className="text-sm">Standing Status:</strong>
-              <span className={`px-2.5 py-1 rounded text-xs font-extrabold uppercase ${
-                eligibilityReport.status !== 'NOT_ELIGIBLE' 
-                  ? 'bg-emerald-500/20 text-emerald-400' 
-                  : 'bg-red-500/20 text-red-400'
+              <span className={`px-2.5 py-1 rounded-full text-xs font-extrabold uppercase ${
+                detailedEligibility.verdict === 'Eligible'
+                  ? 'bg-emerald-500/20 text-emerald-500'
+                  : detailedEligibility.verdict === 'Conditionally Eligible'
+                  ? 'bg-amber-500/20 text-amber-500'
+                  : 'bg-red-500/20 text-red-500'
               }`}>
-                {eligibilityReport.status.replace(/_/g, ' ')}
+                {detailedEligibility.verdict}
               </span>
             </div>
             <p className="text-xs md:text-sm text-text-muted leading-relaxed">
-              {eligibilityReport.reason}
+              {detailedEligibility.summaryReason}
             </p>
           </div>
+
+          {/* Rule-by-rule checklist */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {detailedEligibility.rules.map((rule) => (
+              <div
+                key={rule.id}
+                className={`p-4 rounded-xl border space-y-1.5 text-xs ${
+                  rule.state === 'pass'
+                    ? 'border-emerald-500/25 bg-emerald-500/5'
+                    : rule.state === 'conditional'
+                    ? 'border-amber-500/25 bg-amber-500/5'
+                    : 'border-red-500/25 bg-red-500/5'
+                }`}
+              >
+                <div className="flex items-center justify-between font-extrabold">
+                  <span className="text-foreground">{rule.label}</span>
+                  <span
+                    className={
+                      rule.state === 'pass'
+                        ? 'text-emerald-500'
+                        : rule.state === 'conditional'
+                        ? 'text-amber-500'
+                        : 'text-red-500'
+                    }
+                  >
+                    {rule.state.toUpperCase()}
+                  </span>
+                </div>
+                <div className="text-[0.7rem] text-text-muted">
+                  Required: <strong className="text-foreground">{rule.requiredSummary}</strong> • Yours:{' '}
+                  <strong className="text-foreground">{rule.studentSummary}</strong>
+                </div>
+                <p className="text-text-muted leading-relaxed">{rule.explanation}</p>
+              </div>
+            ))}
+          </div>
+
+          {detailedEligibility.nearMiss && (
+            <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 text-xs space-y-1">
+              <strong className="text-primary flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4" /> What-If / Near-Miss Insight: {detailedEligibility.nearMiss.headline}
+              </strong>
+              <p className="text-foreground leading-relaxed">{detailedEligibility.nearMiss.details}</p>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div className="p-4 rounded-xl border border-border bg-background space-y-2">
               <strong className="text-foreground text-sm block">Qualifying Qualifications</strong>
               <p className="text-text-muted">Degree: <span className="text-foreground font-bold">{exam.eligibilityRules?.degree || exam.eligibilityRules?.degrees?.[0] || exam.minimum_qualification || 'Graduate'}</span></p>
-              <p className="text-text-muted">Min Percentage: <span className="text-foreground font-bold">{exam.eligibilityRules?.minPercentage || 'Pass Class'}</span></p>
+              <p className="text-text-muted">Min Percentage: <span className="text-foreground font-bold">{exam.minimum_percentage ? `${exam.minimum_percentage}%` : 'Pass Class'}</span></p>
               <p className="text-text-muted">Eligible Streams: <span className="text-foreground font-bold">{exam.eligibilityRules?.eligibleBranches?.join(', ') || exam.eligible_branches?.join(', ') || 'All Streams'}</span></p>
             </div>
 
             <div className="p-4 rounded-xl border border-border bg-background space-y-2">
               <strong className="text-foreground text-sm block">Age Limits & Relaxations</strong>
-              <p className="text-text-muted">Age Limits: <span className="text-foreground font-bold">{typeof exam.eligibilityRules?.ageLimit === 'string' ? exam.eligibilityRules.ageLimit : `${exam.minimum_age || 18} to ${exam.maximum_age || 32} Years`}</span></p>
+              <p className="text-text-muted">Age Limits: <span className="text-foreground font-bold">{typeof exam.eligibilityRules?.ageLimit === 'string' ? exam.eligibilityRules.ageLimit : `${exam.minimum_age || 18} to ${exam.maximum_age >= 90 ? 'No Upper Limit' : `${exam.maximum_age || 32} Years`}`}</span></p>
               <div className="text-text-muted pt-1">
                 {Object.entries(exam.age_relaxation || {}).map(([cat, yrs]) => (
                   <span key={cat} className="inline-block mr-3 mb-1 px-2 py-0.5 rounded bg-card border border-border text-[0.7rem]">

@@ -50,13 +50,13 @@ export default function PortalLayout({ children }: PortalLayoutProps) {
         if (cached) {
           try {
             const parsed = JSON.parse(cached);
-            if (!parsed.fullName || parsed.fullName.includes('Aarav') || parsed.fullName.includes('Demo Aspirant') || parsed.isGuest) {
-              parsed.fullName = 'Gauswami Ashish';
+            if (!parsed.fullName) {
+              parsed.fullName = 'Aarav Patel';
               localStorage.setItem('udanpath_onboarding_profile', JSON.stringify(parsed));
             }
             setUser({
-              email: parsed.email || 'ashish.gauswami@udanpath.in',
-              user_metadata: { full_name: 'Gauswami Ashish' }
+              email: parsed.email || 'aarav.patel@example.com',
+              user_metadata: { full_name: parsed.fullName }
             });
           } catch {
             // ignore
@@ -357,7 +357,7 @@ export default function PortalLayout({ children }: PortalLayoutProps) {
                 </div>
                 <div className="hidden lg:flex flex-col text-left">
                   <span className="text-xs font-bold group-hover:text-primary transition-colors leading-tight">
-                    {user?.user_metadata?.full_name?.split(' ')[0] || (isAdmin ? 'Admin' : isCoordinator ? 'Coordinator' : 'Ashish')}
+                    {user?.user_metadata?.full_name?.split(' ')[0] || (isAdmin ? 'Admin' : isCoordinator ? 'Coordinator' : 'Aspirant')}
                   </span>
                   <span className="text-[0.65rem] text-emerald-400 font-extrabold uppercase">
                     {isAdmin ? 'Administrator' : isCoordinator ? 'Exam Coordinator' : 'Student Aspirant'}
@@ -381,10 +381,10 @@ export default function PortalLayout({ children }: PortalLayoutProps) {
                     >
                       <div className="px-3 py-2.5 border-b border-border/60 mb-1">
                         <p className="font-extrabold text-foreground truncate">
-                          {user?.user_metadata?.full_name || (isAdmin ? 'Administrator' : isCoordinator ? 'Exam Coordinator' : 'Gauswami Ashish')}
+                          {user?.user_metadata?.full_name || (isAdmin ? 'Administrator' : isCoordinator ? 'Exam Coordinator' : 'Aarav Patel')}
                         </p>
                         <p className="text-[0.68rem] text-text-muted truncate">
-                          {user?.email || (isAdmin ? 'admin@udanpath.in' : isCoordinator ? 'coordinator@udanpath.in' : 'ashish.gauswami@udanpath.in')}
+                          {user?.email || (isAdmin ? 'admin@udanpath.in' : isCoordinator ? 'coordinator@udanpath.in' : 'aarav.patel@example.com')}
                         </p>
                         <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-extrabold text-[0.62rem] uppercase">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />

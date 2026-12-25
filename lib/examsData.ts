@@ -712,7 +712,426 @@ export const DEFAULT_UNIFIED_EXAMS: Exam[] = [
       { id: "crs-adda-bank", name: "Bank MahaPack Plus 2025-26", provider: "Adda247", instructor: "Shantanu Sir & Saurav Sir", price: "₹4,599", duration: "12 Months", rating: 4.7, courseUrl: "https://adda247.com", badge: "Comprehensive" }
     ],
     officialWebsite: "https://ibps.in",
-    description: "Management officer cadre entrance for India's 11 major nationalized public sector banks including PNB, BOB, Canara Bank, and Bank of India."
+    description: "Management officer cadre entrance for India's 11 major nationalized public sector banks including PNB, BOB, Canara Bank, and Bank of India.",
+    allowsFinalYear: false,
+    examLevel: "National",
+    sector: "Banking",
+    exam_pattern: [
+      { section: "Prelims: English, Quant, Reasoning", questions: 100, marks: 100, duration: "60 mins" },
+      { section: "Mains: Reasoning, GA, English, DI + Descriptive", questions: 157, marks: 225, duration: "210 mins" }
+    ]
+  },
+  {
+    id: "gpsc-class-1-2",
+    slug: "gpsc-class-1-2",
+    dbId: "gpsc-class-1-2",
+    code: "GPSC_1_2",
+    title: "GPSC Gujarat Administrative & Civil Services (Class 1-2)",
+    name: "GPSC Class 1-2 (Dy. Collector / Dy.SP)",
+    short_name: "GPSC Class 1-2",
+    conductingAuthority: "Gujarat Public Service Commission (GPSC)",
+    organization: "Gujarat Public Service Commission",
+    conductingBody: "Gujarat Public Service Commission",
+    domain: "State PSC",
+    sector: "State PSC",
+    examLevel: "State",
+    category: "State PSC",
+    category_name: "State PSC",
+    category_id: null,
+    tagClass: "tag-govt",
+    registrationWindow: {
+      startDate: "2026-08-15",
+      endDate: "2026-09-15",
+      feeDeadline: "2026-09-16"
+    },
+    admitCardDate: "2026-12-01",
+    examDate: "2026-12-20",
+    resultDate: "2027-02-15",
+    application_start_date: "2026-08-15",
+    application_end_date: "2026-09-15",
+    admit_card_date: "2026-12-01",
+    exam_date: "2026-12-20",
+    result_date: "2027-02-15",
+    application_status: "Upcoming",
+    minimum_age: 20,
+    maximum_age: 35,
+    minimum_percentage: 0,
+    allowsFinalYear: true,
+    qualification_levels: ["Graduation", "Graduate", "Post-Graduation"],
+    degrees: ["Graduate", "Any Degree", "B.Tech", "B.E.", "B.Sc", "B.Com", "B.A."],
+    branches: ["All Streams"],
+    eligible_branches: ["All Streams"],
+    nationality: "Indian",
+    eligible_categories: ["GENERAL", "OBC", "SC", "ST", "EWS"],
+    eligible_states: ["Gujarat"],
+    age_relaxation: { OBC: 5, SC: 5, ST: 5, EWS: 5, PWD: 10 },
+    eligibilityRules: {
+      degrees: ["Graduate (Any Recognized University)"],
+      minPercentage: 0,
+      minAge: 20,
+      maxAge: 35,
+      eligibleBranches: ["All Streams"],
+      ageRelaxation: { OBC: 5, SC: 5, ST: 5, EWS: 5, PWD: 10 }
+    },
+    salary_information: {
+      pay_scale: "7th CPC Level 10 (Basic ₹56,100 - ₹1,77,500)",
+      approx_in_hand_monthly: 82000,
+      posts: ["Deputy Collector", "Deputy Superintendent of Police (Dy.SP)", "Mamlatdar", "Taluka Development Officer"]
+    },
+    selection_process: ["Preliminary Exam (GS-1 & GS-2 Objective)", "Mains Written Exam (6 Descriptive Papers)", "Personality Interview (100 Marks)"],
+    exam_pattern: [
+      { section: "Prelims Paper 1 & 2 (General Studies)", questions: 400, marks: 400, duration: "180 mins each" },
+      { section: "Mains Descriptive (Gujarati, English, Essay, GS 1-3)", questions: 6, marks: 900, duration: "180 mins/paper" }
+    ],
+    syllabusTree: [
+      {
+        subject: "GPSC Prelims & Mains General Studies",
+        units: [
+          { name: "Unit 1: History & Cultural Heritage of India and Gujarat", weightage: "25%", topics: ["Indus Valley & Gujarat Harappan Sites (Lothal, Dholavira)", "Solanki & Sultanate Architecture", "Mahagujarat Movement & Freedom Struggle"] },
+          { name: "Unit 2: Indian Polity, Constitution & Public Administration", weightage: "25%", topics: ["Fundamental Rights & DPSP", "Panchayati Raj in Gujarat", "Constitutional & Statutory Bodies"] },
+          { name: "Unit 3: Indian Economy, Geography & Current Affairs", weightage: "30%", topics: ["Gujarat Industrial & Port Economy", "NITI Aayog & Fiscal Policy", "Physical & Economic Geography of Gujarat"] },
+          { name: "Unit 4: Science, Tech & Quantitative Aptitude", weightage: "20%", topics: ["ISRO & Defence Tech Updates", "Environmental Conservation (Gir, Velavadar)", "Logical Reasoning & Data Interpretation"] }
+        ]
+      }
+    ],
+    pyqs: [
+      { year: "2024", title: "GPSC Class 1-2 Prelims 2024 GS-1 Official Paper", downloadUrl: "https://gpsc.gujarat.gov.in", fileSize: "2.4 MB", stage: "Prelims" },
+      { year: "2023", title: "GPSC Class 1-2 Mains GS Compendium", downloadUrl: "https://gpsc.gujarat.gov.in", fileSize: "3.1 MB", stage: "Mains" }
+    ],
+    curatedCourses: [
+      { id: "crs-gpsc-liberty", name: "GPSC Class 1-2 Integrated Prelims + Mains Batch", provider: "Liberty Career Academy", instructor: "Senior GPSC Panel", price: "₹18,500", duration: "12 Months", rating: 4.7, courseUrl: "https://gpsc.gujarat.gov.in", badge: "State PSC" }
+    ],
+    officialWebsite: "https://gpsc.gujarat.gov.in",
+    description: "Premier Gujarat State Civil Services examination recruiting Class-1 and Class-2 administrative and police officers across Gujarat."
+  },
+  {
+    id: "cat-mba",
+    slug: "cat-mba",
+    dbId: "cat-mba",
+    code: "CAT",
+    title: "Common Admission Test (CAT 2026) — IIMs",
+    name: "CAT (Common Admission Test)",
+    short_name: "CAT",
+    conductingAuthority: "Indian Institutes of Management (IIM)",
+    organization: "IIM Coordinating Institute",
+    conductingBody: "IIM",
+    domain: "Management",
+    sector: "Management",
+    examLevel: "National",
+    category: "Management",
+    category_name: "Management",
+    category_id: null,
+    tagClass: "tag-mgmt",
+    registrationWindow: {
+      startDate: "2026-08-01",
+      endDate: "2026-09-20",
+      feeDeadline: "2026-09-20"
+    },
+    admitCardDate: "2026-11-05",
+    examDate: "2026-11-29",
+    resultDate: "2027-01-04",
+    application_start_date: "2026-08-01",
+    application_end_date: "2026-09-20",
+    admit_card_date: "2026-11-05",
+    exam_date: "2026-11-29",
+    result_date: "2027-01-04",
+    application_status: "Upcoming",
+    minimum_age: 18,
+    maximum_age: 99,
+    minimum_percentage: 50,
+    minPercentageReserved: { SC_ST: 45, OBC: 50 },
+    allowsFinalYear: true,
+    qualification_levels: ["Graduation", "Graduate", "Post-Graduation"],
+    degrees: ["Graduate", "Any Degree", "B.Tech", "B.E.", "B.Com", "B.A.", "B.Sc", "BBA"],
+    branches: ["All Streams"],
+    eligible_branches: ["All Streams"],
+    nationality: "Indian",
+    eligible_categories: ["GENERAL", "OBC", "SC", "ST", "EWS"],
+    eligible_states: ["All India"],
+    age_relaxation: { OBC: 0, SC: 0, ST: 0, PWD: 0 },
+    eligibilityRules: {
+      degrees: ["Bachelor's Degree (50% Gen/OBC/EWS, 45% SC/ST/PwD)"],
+      minPercentage: 50,
+      minAge: 18,
+      maxAge: 99,
+      eligibleBranches: ["All Streams"]
+    },
+    salary_information: {
+      pay_scale: "Post-IIM MBA Median CTC ₹25–34 LPA",
+      approx_in_hand_monthly: 185000,
+      posts: ["Product Manager", "Management Consultant", "Investment Banking Associate", "General Management"]
+    },
+    selection_process: ["CAT CBT (198 Marks, 120 Mins)", "WAT (Written Ability Test) & Personal Interview (PI) at IIMs"],
+    exam_pattern: [
+      { section: "VARC (Verbal Ability & Reading Comprehension)", questions: 24, marks: 72, duration: "40 mins" },
+      { section: "DILR (Data Interpretation & Logical Reasoning)", questions: 22, marks: 66, duration: "40 mins" },
+      { section: "QA (Quantitative Ability)", questions: 22, marks: 66, duration: "40 mins" }
+    ],
+    syllabusTree: [
+      {
+        subject: "CAT VARC, DILR & Quantitative Aptitude",
+        units: [
+          { name: "Unit 1: Reading Comprehension & Verbal Ability", weightage: "35%", topics: ["Inference & Main Idea RC Passages", "Para Jumbles & Para Summaries", "Odd Sentence Out"] },
+          { name: "Unit 2: Data Interpretation & Logical Reasoning", weightage: "32%", topics: ["Games & Tournaments", "Caselets, Tables & Venn Diagrams", "Arrangement & Network Puzzles"] },
+          { name: "Unit 3: Quantitative Ability", weightage: "33%", topics: ["Arithmetic (Percentages, Time-Speed-Distance, Ratios)", "Algebra (Quadratic, Inequalities, Functions)", "Geometry, Mensuration & Number System"] }
+        ]
+      }
+    ],
+    pyqs: [
+      { year: "2024", title: "CAT 2024 Slot 1 Official Question Paper & Answer Key", downloadUrl: "https://iimcat.ac.in", fileSize: "2.9 MB", stage: "Slot 1" },
+      { year: "2023", title: "CAT 2023 Slot 2 Official Solved Paper", downloadUrl: "https://iimcat.ac.in", fileSize: "2.7 MB", stage: "Slot 2" }
+    ],
+    curatedCourses: [
+      { id: "crs-ims-cat", name: "CAT 2026 Comprehensive Test & Mentorship", provider: "IMS India", instructor: "IIM Alumni Panel", price: "₹24,000", duration: "10 Months", rating: 4.8, courseUrl: "https://iimcat.ac.in", badge: "Top Rated" }
+    ],
+    officialWebsite: "https://iimcat.ac.in",
+    description: "India's premier national management entrance exam conducted by the IIMs for admission to MBA/PGDM programs at 21 IIMs and top B-schools."
+  },
+  {
+    id: "upsc-cds",
+    slug: "upsc-cds",
+    dbId: "upsc-cds",
+    code: "UPSC_CDS",
+    title: "UPSC Combined Defence Services Examination (CDS II 2026)",
+    name: "UPSC Combined Defence Services (CDS)",
+    short_name: "CDS",
+    conductingAuthority: "Union Public Service Commission (UPSC)",
+    organization: "Union Public Service Commission",
+    conductingBody: "Union Public Service Commission",
+    domain: "Defence",
+    sector: "Defence",
+    examLevel: "National",
+    category: "Defence",
+    category_name: "Defence",
+    category_id: null,
+    tagClass: "tag-def",
+    registrationWindow: {
+      startDate: "2026-05-20",
+      endDate: "2026-06-09",
+      feeDeadline: "2026-06-09"
+    },
+    admitCardDate: "2026-08-25",
+    examDate: "2026-09-13",
+    resultDate: "2026-10-15",
+    application_start_date: "2026-05-20",
+    application_end_date: "2026-06-09",
+    admit_card_date: "2026-08-25",
+    exam_date: "2026-09-13",
+    result_date: "2026-10-15",
+    application_status: "Active",
+    minimum_age: 19,
+    maximum_age: 25,
+    minimum_percentage: 0,
+    allowsFinalYear: true,
+    qualification_levels: ["Graduation", "Graduate", "B.Tech/B.E."],
+    degrees: ["Graduate", "Any Degree", "B.Tech", "B.E.", "B.Sc", "B.Com", "B.A."],
+    branches: ["All Streams"],
+    eligible_branches: ["All Streams (OTA/IMA) | B.Tech or Physics+Maths (INA/AFA)"],
+    nationality: "Indian",
+    eligible_categories: ["GENERAL", "OBC", "SC", "ST", "EWS"],
+    eligible_states: ["All India"],
+    age_relaxation: { OBC: 0, SC: 0, ST: 0, PWD: 0 },
+    eligibilityRules: {
+      degrees: ["Graduate (OTA/IMA); B.Tech or B.Sc Physics/Maths (INA/AFA)"],
+      minPercentage: 0,
+      minAge: 19,
+      maxAge: 25,
+      eligibleBranches: ["All Streams"],
+      ageRelaxation: { OBC: 0, SC: 0, ST: 0 }
+    },
+    salary_information: {
+      pay_scale: "7th CPC Defence Pay Matrix Level 10 (Lieutenant ₹56,100 + MSP ₹15,500)",
+      approx_in_hand_monthly: 94000,
+      posts: ["Indian Military Academy (IMA)", "Officers Training Academy (OTA)", "Indian Naval Academy (INA)", "Air Force Academy (AFA)"]
+    },
+    selection_process: ["UPSC Written Exam (English, GK, Maths)", "5-Day SSB Psychological & Group Testing Interview", "Medical Fitness Board"],
+    exam_pattern: [
+      { section: "English", questions: 120, marks: 100, duration: "120 mins" },
+      { section: "General Knowledge", questions: 120, marks: 100, duration: "120 mins" },
+      { section: "Elementary Mathematics (IMA/INA/AFA only)", questions: 100, marks: 100, duration: "120 mins" }
+    ],
+    syllabusTree: [
+      {
+        subject: "CDS Written & SSB Screening Curriculum",
+        units: [
+          { name: "Unit 1: Elementary Mathematics", weightage: "33%", topics: ["Arithmetic, Algebra & Trigonometry", "Coordinate & Plane Geometry", "Mensuration & Statistics"] },
+          { name: "Unit 2: General Knowledge & Defence Awareness", weightage: "33%", topics: ["Indian History, Geography & Polity", "Physics, Chemistry & Biology (NCERT)", "Current Affairs & Military Exercises"] },
+          { name: "Unit 3: English Comprehension & Usage", weightage: "34%", topics: ["Spotting Errors & Sentence Improvement", "Cloze Passages & Ordering of Sentences", "Idioms, Synonyms & Antonyms"] }
+        ]
+      }
+    ],
+    pyqs: [
+      { year: "2024", title: "UPSC CDS II 2024 Official Maths, English & GK Question Papers", downloadUrl: "https://upsc.gov.in", fileSize: "3.0 MB", stage: "Written" }
+    ],
+    curatedCourses: [
+      { id: "crs-cds-pw", name: "CDS 2026 Shaurya Target Batch", provider: "Physics Wallah Defence", instructor: "Ex-Armed Forces Mentors", price: "₹3,999", duration: "6 Months", rating: 4.8, courseUrl: "https://pw.live", badge: "Defence" }
+    ],
+    officialWebsite: "https://upsc.gov.in",
+    description: "Bi-annual UPSC entrance exam for commissioning as Officers in the Indian Army, Navy, and Air Force via IMA, INA, AFA, and OTA."
+  },
+  {
+    id: "jee-main",
+    slug: "jee-main",
+    dbId: "jee-main",
+    code: "JEE_MAIN",
+    title: "Joint Entrance Examination — Main (JEE Main 2027)",
+    name: "JEE Main (Engineering Entrance)",
+    short_name: "JEE Main",
+    conductingAuthority: "National Testing Agency (NTA)",
+    organization: "National Testing Agency",
+    conductingBody: "NTA",
+    domain: "Engineering & Tech",
+    sector: "Engineering/Tech",
+    examLevel: "National",
+    category: "Engineering",
+    category_name: "Engineering & Tech",
+    category_id: null,
+    tagClass: "tag-eng",
+    registrationWindow: {
+      startDate: "2026-11-01",
+      endDate: "2026-11-30",
+      feeDeadline: "2026-11-30"
+    },
+    admitCardDate: "2027-01-18",
+    examDate: "2027-01-24",
+    resultDate: "2027-02-12",
+    application_start_date: "2026-11-01",
+    application_end_date: "2026-11-30",
+    admit_card_date: "2027-01-18",
+    exam_date: "2027-01-24",
+    result_date: "2027-02-12",
+    application_status: "Upcoming",
+    minimum_age: 16,
+    maximum_age: 25,
+    minimum_percentage: 75,
+    minPercentageReserved: { SC_ST: 65, OBC: 75 },
+    allowsFinalYear: true,
+    qualification_levels: ["12th", "Class 12", "Diploma"],
+    degrees: ["12th", "Senior Secondary", "Diploma"],
+    branches: ["Science", "PCM"],
+    eligible_branches: ["Science (PCM)", "Engineering/CS", "PCM", "PCMB"],
+    nationality: "Indian",
+    eligible_categories: ["GENERAL", "OBC", "SC", "ST", "EWS"],
+    eligible_states: ["All India"],
+    age_relaxation: { OBC: 0, SC: 0, ST: 0, PWD: 0 },
+    eligibilityRules: {
+      degrees: ["Class 12th / Equivalent with Physics, Chemistry & Mathematics"],
+      minPercentage: 75,
+      minAge: 16,
+      maxAge: 25,
+      eligibleBranches: ["Science (PCM)"]
+    },
+    salary_information: {
+      pay_scale: "B.Tech / B.E. Admission to NITs, IIITs & CFTIs (Gateway to JEE Advanced)",
+      approx_in_hand_monthly: 0,
+      posts: ["NIT B.Tech Admission", "IIIT Engineering Seat", "JEE Advanced Qualifier"]
+    },
+    selection_process: ["Computer Based Test (300 Marks: Physics, Chemistry, Maths)", "JoSAA / CSAB Seat Counseling"],
+    exam_pattern: [
+      { section: "Physics", questions: 25, marks: 100, duration: "Merged (180 mins)" },
+      { section: "Chemistry", questions: 25, marks: 100, duration: "Merged (180 mins)" },
+      { section: "Mathematics", questions: 25, marks: 100, duration: "Merged (180 mins)" }
+    ],
+    syllabusTree: [
+      {
+        subject: "NCERT Class 11 & 12 PCM Syllabus",
+        units: [
+          { name: "Unit 1: Physics (Mechanics, Electrodynamics, Modern Physics)", weightage: "33%", topics: ["Kinematics & Laws of Motion", "Electrostatics & Current Electricity", "Optics & Semiconductor Devices"] },
+          { name: "Unit 2: Chemistry (Physical, Organic & Inorganic)", weightage: "33%", topics: ["Chemical Bonding & Thermodynamics", "Coordination Compounds", "Hydrocarbons, Aldehydes & Biomolecules"] },
+          { name: "Unit 3: Mathematics (Calculus, Algebra & Coordinate Geometry)", weightage: "34%", topics: ["Matrices, Complex Numbers & Permutations", "Differential & Integral Calculus", "Conic Sections & Vectors/3D"] }
+        ]
+      }
+    ],
+    pyqs: [
+      { year: "2025", title: "JEE Main 2025 January Session Official Shift 1 Paper", downloadUrl: "https://jeemain.nta.nic.in", fileSize: "2.2 MB", stage: "Session 1" }
+    ],
+    curatedCourses: [
+      { id: "crs-pw-jee", name: "Lakshya JEE 2027 Class 12 + Dropper Batch", provider: "Physics Wallah", instructor: "Saleem Sir & Sachin Sir", price: "₹4,500", duration: "12 Months", rating: 4.9, courseUrl: "https://pw.live", badge: "Popular" }
+    ],
+    officialWebsite: "https://jeemain.nta.nic.in",
+    description: "National undergraduate engineering entrance test for B.E./B.Tech admission across NITs, IIITs, and qualification for JEE Advanced (IITs)."
+  },
+  {
+    id: "nimcet",
+    slug: "nimcet",
+    dbId: "nimcet",
+    code: "NIMCET",
+    title: "NIT MCA Common Entrance Test (NIMCET 2026)",
+    name: "NIMCET (NIT MCA Entrance)",
+    short_name: "NIMCET",
+    conductingAuthority: "National Institutes of Technology (NIT)",
+    organization: "NIT Coordinating Institute",
+    conductingBody: "NITs",
+    domain: "Engineering & Tech",
+    sector: "Engineering/Tech",
+    examLevel: "National",
+    category: "Engineering",
+    category_name: "Engineering & Tech",
+    category_id: null,
+    tagClass: "tag-eng",
+    registrationWindow: {
+      startDate: "2026-03-10",
+      endDate: "2026-04-20",
+      feeDeadline: "2026-04-20"
+    },
+    admitCardDate: "2026-05-25",
+    examDate: "2026-06-07",
+    resultDate: "2026-06-28",
+    application_start_date: "2026-03-10",
+    application_end_date: "2026-04-20",
+    admit_card_date: "2026-05-25",
+    exam_date: "2026-06-07",
+    result_date: "2026-06-28",
+    application_status: "Active",
+    minimum_age: 18,
+    maximum_age: 99,
+    minimum_percentage: 60,
+    minPercentageReserved: { SC_ST: 55, OBC: 60 },
+    allowsFinalYear: true,
+    qualification_levels: ["Graduation", "Graduate", "B.Tech/B.E."],
+    degrees: ["B.Sc", "BCA", "B.Tech", "B.E.", "B.Sc (IT/CS)"],
+    branches: ["Computer Science", "IT", "Mathematics", "Statistics", "Engineering/CS", "Science"],
+    eligible_branches: ["Engineering/CS", "Computer Science", "BCA", "B.Sc (IT/CS/Maths)", "Science"],
+    nationality: "Indian",
+    eligible_categories: ["GENERAL", "OBC", "SC", "ST", "EWS"],
+    eligible_states: ["All India"],
+    age_relaxation: { OBC: 0, SC: 0, ST: 0, PWD: 0 },
+    eligibilityRules: {
+      degrees: ["B.Sc / BCA / BIT / B.Tech / B.E. with Mathematics or Statistics (60% Gen, 55% SC/ST)"],
+      minPercentage: 60,
+      minAge: 18,
+      maxAge: 99,
+      eligibleBranches: ["Computer Science", "IT", "Mathematics", "Statistics", "BCA", "Engineering/CS"]
+    },
+    salary_information: {
+      pay_scale: "Post-NIT MCA Median Package ₹12–18 LPA",
+      approx_in_hand_monthly: 95000,
+      posts: ["Software Development Engineer (SDE)", "Systems Architect", "Data Scientist (NIT MCA)"]
+    },
+    selection_process: ["CBT Online Test (1000 Marks, 120 Mins)", "Centralized NIT MCA Counseling"],
+    exam_pattern: [
+      { section: "Mathematics", questions: 50, marks: 600, duration: "70 mins" },
+      { section: "Analytical Ability & Logical Reasoning", questions: 40, marks: 240, duration: "30 mins" },
+      { section: "Computer Awareness & General English", questions: 30, marks: 160, duration: "20 mins" }
+    ],
+    syllabusTree: [
+      {
+        subject: "NIMCET Mathematics, Reasoning & Computer Awareness",
+        units: [
+          { name: "Unit 1: Mathematics (60% Weightage)", weightage: "60%", topics: ["Set Theory, Probability & Statistics", "Algebra, Trigonometry & Vectors", "Coordinate Geometry & Calculus"] },
+          { name: "Unit 2: Analytical Ability & Logical Reasoning", weightage: "24%", topics: ["Logical Situations & Puzzles", "Data Interpretation & Coding"] },
+          { name: "Unit 3: Computer Awareness & English", weightage: "16%", topics: ["Binary Arithmetic, Boolean Algebra & Architecture", "Data Representation & Technical Comprehension"] }
+        ]
+      }
+    ],
+    pyqs: [
+      { year: "2024", title: "NIMCET 2024 Official Question Paper with Answer Key", downloadUrl: "https://nimcet.admissions.nic.in", fileSize: "2.1 MB", stage: "Official" }
+    ],
+    curatedCourses: [
+      { id: "crs-nimcet-acme", name: "NIMCET 2026 Rankers Mathematics + CS Batch", provider: "ACME Academy", instructor: "Kartikey Sir", price: "₹7,999", duration: "8 Months", rating: 4.8, courseUrl: "https://nimcet.admissions.nic.in", badge: "MCA" }
+    ],
+    officialWebsite: "https://nimcet.admissions.nic.in",
+    description: "National common entrance test for admission into Master of Computer Applications (MCA) across participating NITs (Trichy, Surathkal, Warangal, Allahabad, Bhopal, etc.)."
   }
 ];
 
@@ -845,7 +1264,29 @@ export function getExams(): Exam[] {
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+      // Backfill any newly added Milestone 2 exams and metadata into older cached stores
+      const byKey = new Map<string, Exam>();
+      for (const item of parsed) {
+        const key = (item.slug || item.id || '').toLowerCase();
+        if (key) byKey.set(key, item);
+      }
+      let changed = false;
+      for (const def of DEFAULT_UNIFIED_EXAMS) {
+        const key = (def.slug || def.id).toLowerCase();
+        const existing = byKey.get(key);
+        if (!existing) {
+          byKey.set(key, def);
+          changed = true;
+        } else if (!existing.exam_pattern || !existing.sector || !existing.examLevel) {
+          byKey.set(key, { ...def, ...existing, sector: existing.sector || def.sector, examLevel: existing.examLevel || def.examLevel, exam_pattern: existing.exam_pattern || def.exam_pattern });
+          changed = true;
+        }
+      }
+      const merged = Array.from(byKey.values());
+      if (changed) {
+        saveExams(merged);
+      }
+      return merged;
     }
     saveExams(DEFAULT_UNIFIED_EXAMS);
     return DEFAULT_UNIFIED_EXAMS;
@@ -873,6 +1314,7 @@ export function getExamBySlug(slug: string): Exam | undefined {
   return list.find(e => 
     e.slug?.toLowerCase() === target ||
     e.id?.toLowerCase() === target ||
+    e.dbId?.toLowerCase() === target ||
     e.code?.toLowerCase() === target ||
     e.short_name?.toLowerCase() === target ||
     e.name?.toLowerCase() === target ||

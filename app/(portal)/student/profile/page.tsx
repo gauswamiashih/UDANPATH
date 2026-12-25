@@ -5,24 +5,30 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
 import { getUserProfile, getExamsFromDb } from '@/lib/dbService';
-import { calculateAdvancedMatchScore } from '@/lib/eligibilityEngine';
+import { saveUserProfileAdmin } from '@/lib/serverDbService';
+import { evaluateDetailedEligibility, calculateExactAge, type DetailedEligibilityReport } from '@/lib/eligibilityChecker';
+import StudentProfileEditor from '@/components/StudentProfileEditor';
+import EligibilityWhyDrawer from '@/components/EligibilityWhyDrawer';
 import { 
   User, Award, FileText, CheckCircle2, 
   Sparkles, RefreshCw, AlertCircle, Bookmark, Edit3, MapPin, 
   GraduationCap, Target, Clock, Banknote, Dna, Activity, 
   Printer, Calendar, CheckSquare, ArrowRight, ArrowUpRight, 
-  Layers, Compass, BookOpen, Check
+  Layers, Compass, BookOpen, Check, HelpCircle
 } from 'lucide-react';
 
 export default function Profile() {
   const router = useRouter();
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [isEditing, setIsEditing] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'eligibility' | 'timeline' | 'dna' | 'resume'>('overview');
   
-  // Matched Exams State
+  // Matched Exams & Why Drawer State
   const [matchedExams, setMatchedExams] = useState<any[]>([]);
   const [loadingExams, setLoadingExams] = useState(false);
+  const [whyTarget, setWhyTarget] = useState<{ exam: any; report: DetailedEligibilityReport } | null>(null);
 
   // ATS Scanner State
   const [resumeText, setResumeText] = useState('');
@@ -36,18 +42,22 @@ export default function Profile() {
     try {
       const exams = await getExamsFromDb();
       const scored = exams.map((exam: any) => {
-        const evalResult = calculateAdvancedMatchScore(exam, userProfile);
+        const detailed = evaluateDetailedEligibility(exam, userProfile);
         return {
           ...exam,
-          matchScore: evalResult.matchScore,
-          matchLevel: evalResult.status,
-          matchingReason: evalResult.reason
+          matchScore: detailed.matchScore,
+          verdict: detailed.verdict,
+          matchingReason: detailed.summaryReason,
+          detailedReport: detailed
         };
       })
-      .filter((e: any) => e.matchLevel !== 'Not Eligible')
-      .sort((a: any, b: any) => b.matchScore - a.matchScore);
+      .sort((a: any, b: any) => {
+        const rank = (v: string) => (v === 'Eligible' ? 3 : v === 'Conditionally Eligible' ? 2 : 1);
+        if (rank(b.verdict) !== rank(a.verdict)) return rank(b.verdict) - rank(a.verdict);
+        return b.matchScore - a.matchScore;
+      });
 
-      setMatchedExams(scored.slice(0, 6)); // Top 6 matches
+      setMatchedExams(scored);
     } catch (e) {
       console.error('Failed to load exam matches for profile', e);
     } finally {
@@ -58,6 +68,10 @@ export default function Profile() {
   useEffect(() => {
     const loadProfile = async () => {
       setLoading(true);
+      if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('edit') === 'true') {
+        setIsEditing(true);
+      }
+
       const { data: { session } } = await supabase.auth.getSession();
       
       let dbProfile = null;
@@ -66,46 +80,52 @@ export default function Profile() {
       }
 
       let activeProf: any = null;
+      const localProf = localStorage.getItem('udanpath_onboarding_profile');
+      const parsedLocal = localProf ? JSON.parse(localProf) : null;
 
       if (dbProfile) {
-        activeProf = dbProfile;
-        setProfile(dbProfile);
-        setTargetRole((dbProfile.goal as string) || 'Software Engineer');
-      } else {
-        // Fallback to local storage
-        const localProf = localStorage.getItem('udanpath_onboarding_profile');
-        if (localProf) {
-          const parsed = JSON.parse(localProf);
-          if (!parsed.fullName || parsed.fullName.includes('Aarav') || parsed.fullName.includes('Demo Aspirant') || parsed.isGuest) {
-            parsed.fullName = 'Gauswami Ashish';
-            localStorage.setItem('udanpath_onboarding_profile', JSON.stringify(parsed));
-          }
-          activeProf = {
-            ...parsed,
-            fullName: parsed.fullName || 'Gauswami Ashish',
-            goal: parsed.goalName || parsed.goal,
-            education: parsed.educationLevelName || parsed.education,
-            branch: parsed.branchName || parsed.branch,
-            degree: parsed.degreeName || parsed.degree,
-            studyHours: parsed.studyHours,
-            language: parsed.language,
-            mode: parsed.mode,
-            state: parsed.state,
-            city: parsed.city,
-            class10Marks: parsed.class10Marks,
-            class12Marks: parsed.class12Marks,
-            scienceCombo: parsed.scienceCombo,
-            budget: parsed.budget,
-            collegePreference: parsed.collegePreference,
-            strongSubjects: parsed.strongSubjects,
-            weakSubjects: parsed.weakSubjects,
-            targetColleges: parsed.targetColleges,
-            attemptedExams: parsed.attemptedExams,
-            isGuest: parsed.isGuest
-          };
-          setProfile(activeProf);
-          setTargetRole(parsed.goalName || parsed.goal || 'Software Engineer');
+        // Merge without letting null/empty DB fields clobber existing local values
+        const cleanDb = Object.fromEntries(
+          Object.entries(dbProfile).filter(([, v]) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0))
+        );
+        activeProf = { ...(parsedLocal || {}), ...cleanDb };
+        setProfile(activeProf);
+        setTargetRole((activeProf.goal as string) || 'Software Engineer');
+      } else if (parsedLocal) {
+        if (!parsedLocal.fullName) {
+          parsedLocal.fullName = 'Aarav Patel';
+          localStorage.setItem('udanpath_onboarding_profile', JSON.stringify(parsedLocal));
         }
+        activeProf = {
+          ...parsedLocal,
+          fullName: parsedLocal.fullName,
+          goal: parsedLocal.goalName || parsedLocal.goal,
+          education: parsedLocal.highestEducation || parsedLocal.educationLevelName || parsedLocal.education,
+          highestEducation: parsedLocal.highestEducation || parsedLocal.educationLevelName || parsedLocal.education,
+          educationStatus: parsedLocal.educationStatus || parsedLocal.status || 'Completed',
+          stream: parsedLocal.stream || parsedLocal.streamName || parsedLocal.branchName || parsedLocal.branch,
+          branch: parsedLocal.branchName || parsedLocal.branch,
+          degree: parsedLocal.degreeName || parsedLocal.degree,
+          domicileState: parsedLocal.domicileState || parsedLocal.state || 'Gujarat',
+          targetSectors: parsedLocal.targetSectors || parsedLocal.interestNames || ['Engineering/Tech', 'Civil Services'],
+          studyHours: parsedLocal.studyHours,
+          language: parsedLocal.language,
+          mode: parsedLocal.mode,
+          state: parsedLocal.domicileState || parsedLocal.state,
+          city: parsedLocal.city,
+          class10Marks: parsedLocal.class10Marks,
+          class12Marks: parsedLocal.class12Marks,
+          scienceCombo: parsedLocal.scienceCombo,
+          budget: parsedLocal.budget,
+          collegePreference: parsedLocal.collegePreference,
+          strongSubjects: parsedLocal.strongSubjects,
+          weakSubjects: parsedLocal.weakSubjects,
+          targetColleges: parsedLocal.targetColleges,
+          attemptedExams: parsedLocal.attemptedExams,
+          isGuest: parsedLocal.isGuest
+        };
+        setProfile(activeProf);
+        setTargetRole(parsedLocal.goalName || parsedLocal.goal || 'Software Engineer');
       }
 
       setLoading(false);
@@ -118,6 +138,29 @@ export default function Profile() {
     
     loadProfile();
   }, []);
+
+  const handleSaveProfile = async (updatedProfile: any) => {
+    setSavingProfile(true);
+    try {
+      localStorage.setItem('udanpath_onboarding_profile', JSON.stringify(updatedProfile));
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        await saveUserProfileAdmin(session.user.id, updatedProfile);
+      }
+      setProfile(updatedProfile);
+      setIsEditing(false);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('udanpath_profile_updated', { detail: updatedProfile }));
+      }
+      await loadExamMatches(updatedProfile);
+      showToast('Student profile saved & exam eligibility updated!');
+    } catch (err) {
+      console.error('Failed to save profile:', err);
+      showToast('Saved locally; database sync will retry when online.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -191,15 +234,19 @@ export default function Profile() {
 
   if (!profile) {
     return (
-      <div className="card max-w-lg mx-auto p-12 text-center space-y-4 my-12 border border-border shadow-xl">
-        <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
-          <User className="w-8 h-8" />
+      <div className="max-w-4xl mx-auto py-8 space-y-6">
+        <div className="card p-6 border border-border bg-card rounded-2xl flex items-center justify-between flex-wrap gap-4">
+          <div>
+            <h1 className="text-xl font-black text-foreground">Create Your Student Profile</h1>
+            <p className="text-xs text-text-muted mt-1">
+              Enter your synthetic test details below to unlock deterministic exam eligibility checks and &ldquo;Why?&rdquo; rule breakdowns.
+            </p>
+          </div>
+          <button onClick={() => router.push('/onboarding')} className="btn btn-secondary px-4 py-2 text-xs font-bold">
+            Use 10-Step Wizard Instead
+          </button>
         </div>
-        <h2 className="text-2xl font-extrabold text-foreground">No Profile Found</h2>
-        <p className="text-sm text-text-muted">Please complete your personalized onboarding setup to view your student portal.</p>
-        <button onClick={() => router.push('/onboarding')} className="btn btn-primary px-6 py-2.5 font-bold shadow-md">
-          Start Onboarding
-        </button>
+        <StudentProfileEditor initialProfile={{}} onSave={handleSaveProfile} saving={savingProfile} />
       </div>
     );
   }
@@ -368,15 +415,24 @@ export default function Profile() {
 
             {/* Edit Profile Action */}
             <button 
-              onClick={() => router.push('/onboarding?edit=true')} 
-              className="btn btn-secondary py-2 px-4 text-xs font-bold flex items-center gap-2 shadow-sm hover:border-primary/40"
+              onClick={() => setIsEditing((prev) => !prev)} 
+              className="btn btn-primary py-2 px-4 text-xs font-bold flex items-center gap-2 shadow-sm cursor-pointer"
             >
-              <Edit3 className="w-3.5 h-3.5 text-primary" /> Edit Profile
+              <Edit3 className="w-3.5 h-3.5" /> {isEditing ? 'Close Editor' : 'Edit Profile'}
             </button>
           </div>
 
         </div>
       </div>
+
+      {isEditing && (
+        <StudentProfileEditor
+          initialProfile={profile}
+          onSave={handleSaveProfile}
+          onCancel={() => setIsEditing(false)}
+          saving={savingProfile}
+        />
+      )}
 
       {/* ==================== TABS NAVIGATION ==================== */}
       <div className="flex gap-2 border-b border-border overflow-x-auto pb-1 scrollbar-none">
@@ -455,7 +511,7 @@ export default function Profile() {
             <div className="card bg-card border border-border p-5 relative rounded-2xl hover:border-primary/30 transition-all shadow-sm">
               <div 
                 className="absolute top-4 right-4 cursor-pointer text-text-subtle hover:text-primary transition-colors" 
-                onClick={() => router.push('/onboarding?edit=true')} 
+                onClick={() => setIsEditing(true)} 
                 title="Edit Basic Info"
               >
                 <Edit3 className="w-4 h-4" />
@@ -469,20 +525,32 @@ export default function Profile() {
                   <span className="font-bold text-foreground">{profile.fullName || '—'}</span>
                 </div>
                 <div className="flex justify-between border-b border-border/40 pb-2">
-                  <span className="text-text-muted font-medium">Date of Birth:</span>
-                  <span className="font-bold text-foreground">{profile.dob || '—'}</span>
-                </div>
-                <div className="flex justify-between border-b border-border/40 pb-2">
-                  <span className="text-text-muted font-medium">Gender:</span>
-                  <span className="font-bold text-foreground">{profile.gender || 'Prefer not to say'}</span>
+                  <span className="text-text-muted font-medium">Date of Birth / Age:</span>
+                  <span className="font-bold text-foreground">
+                    {profile.dob || '—'}
+                    {calculateExactAge(profile.dob) !== null ? ` (${calculateExactAge(profile.dob)} yrs)` : ''}
+                  </span>
                 </div>
                 <div className="flex justify-between border-b border-border/40 pb-2">
                   <span className="text-text-muted font-medium">Reservation Category:</span>
-                  <span className="font-bold text-primary">{profile.category || 'General'}</span>
+                  <span className="font-bold text-primary">{profile.category || 'GENERAL'}</span>
                 </div>
-                <div className="flex justify-between pb-1">
-                  <span className="text-text-muted font-medium flex items-center gap-1">Location:</span>
-                  <span className="font-bold text-foreground">{profile.city ? `${profile.city}, ` : ''}{profile.state || 'India'}</span>
+                <div className="flex justify-between border-b border-border/40 pb-2">
+                  <span className="text-text-muted font-medium">Domicile State:</span>
+                  <span className="font-bold text-foreground">{profile.city ? `${profile.city}, ` : ''}{profile.domicileState || profile.state || 'All India'}</span>
+                </div>
+                <div className="pt-1">
+                  <span className="text-text-muted font-medium block mb-1.5">Target Exam Sectors:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(Array.isArray(profile.targetSectors) && profile.targetSectors.length > 0
+                      ? profile.targetSectors
+                      : ['Engineering/Tech', 'Civil Services']
+                    ).map((sec: string) => (
+                      <span key={sec} className="px-2 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20 font-bold text-[0.68rem]">
+                        {sec}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -491,7 +559,7 @@ export default function Profile() {
             <div className="card bg-card border border-border p-5 relative rounded-2xl hover:border-primary/30 transition-all shadow-sm">
               <div 
                 className="absolute top-4 right-4 cursor-pointer text-text-subtle hover:text-primary transition-colors" 
-                onClick={() => router.push('/onboarding?edit=true')} 
+                onClick={() => setIsEditing(true)} 
                 title="Edit Education"
               >
                 <Edit3 className="w-4 h-4" />
@@ -501,24 +569,28 @@ export default function Profile() {
               </h3>
               <div className="space-y-3 text-xs">
                 <div className="flex justify-between border-b border-border/40 pb-2">
-                  <span className="text-text-muted font-medium">Education Level:</span>
-                  <span className="font-bold text-foreground">{profile.education || profile.educationLevelName || 'Undergraduate'}</span>
+                  <span className="text-text-muted font-medium">Highest Education:</span>
+                  <span className="font-bold text-foreground">{profile.highestEducation || profile.education || 'B.Tech/B.E.'}</span>
                 </div>
                 <div className="flex justify-between border-b border-border/40 pb-2">
-                  <span className="text-text-muted font-medium">Degree & Branch:</span>
-                  <span className="font-bold text-foreground">{profile.degree ? `${profile.degree} (${profile.branch || 'Core'})` : '—'}</span>
+                  <span className="text-text-muted font-medium">Current Year / Status:</span>
+                  <span className="font-bold text-foreground">{profile.educationStatus || profile.status || 'Completed'}</span>
                 </div>
                 <div className="flex justify-between border-b border-border/40 pb-2">
-                  <span className="text-text-muted font-medium">Class 10th Score:</span>
-                  <span className="font-bold text-foreground">{profile.class10Marks ? `${profile.class10Marks}%` : '—'}</span>
+                  <span className="text-text-muted font-medium">Academic Stream:</span>
+                  <span className="font-bold text-foreground">{profile.stream || profile.branch || 'Engineering/CS'}</span>
                 </div>
                 <div className="flex justify-between border-b border-border/40 pb-2">
-                  <span className="text-text-muted font-medium">Class 12th Score & Stream:</span>
-                  <span className="font-bold text-foreground">{profile.class12Marks ? `${profile.class12Marks}% (${profile.scienceCombo || 'Science'})` : '—'}</span>
+                  <span className="text-text-muted font-medium">Degree Specialization:</span>
+                  <span className="font-bold text-foreground">{profile.degree || '—'}</span>
                 </div>
                 <div className="flex justify-between pb-1">
-                  <span className="text-text-muted font-medium flex items-center gap-1">Degree CGPA / Aggregate:</span>
-                  <span className="font-bold text-primary">{profile.cgpa ? `${profile.cgpa} CGPA` : '—'}</span>
+                  <span className="text-text-muted font-medium flex items-center gap-1">Percentage / CGPA:</span>
+                  <span className="font-bold text-primary">
+                    {profile.percentage || profile.cgpa
+                      ? `${profile.percentage || profile.cgpa}${profile.scoreType === 'CGPA' || Number(profile.percentage || profile.cgpa) <= 10 ? ' CGPA' : '%'}`
+                      : '—'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -654,43 +726,62 @@ export default function Profile() {
             </div>
           ) : matchedExams.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {matchedExams.map((exam) => (
-                <div 
-                  key={exam.id} 
-                  className="card bg-card border border-border p-5 rounded-2xl flex flex-col justify-between hover:border-primary/40 transition-all shadow-sm group hover:-translate-y-1"
-                >
-                  <div className="space-y-3">
-                    <div className="flex justify-between items-start gap-2">
-                      <span className="px-2 py-0.5 rounded bg-background border border-border text-[0.65rem] font-bold text-text-muted uppercase">
-                        {exam.category_name || 'Competitive'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 text-[0.7rem] font-extrabold flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> {exam.matchScore}% Match
-                      </span>
+              {matchedExams.map((exam) => {
+                const verdictStyle =
+                  exam.verdict === 'Eligible'
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
+                    : exam.verdict === 'Conditionally Eligible'
+                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25'
+                    : 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/25';
+
+                return (
+                  <div 
+                    key={exam.id} 
+                    className="card bg-card border border-border p-5 rounded-2xl flex flex-col justify-between hover:border-primary/40 transition-all shadow-sm group"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex justify-between items-start gap-2">
+                        <span className="px-2 py-0.5 rounded bg-background border border-border text-[0.65rem] font-bold text-text-muted uppercase">
+                          {exam.sector || exam.category_name || 'Competitive'}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full border text-[0.68rem] font-extrabold ${verdictStyle}`}>
+                          {exam.verdict}
+                        </span>
+                      </div>
+
+                      <h4 className="text-sm font-extrabold text-foreground group-hover:text-primary transition-colors line-clamp-2">
+                        {exam.name || exam.title}
+                      </h4>
+
+                      <p className="text-[0.72rem] text-text-muted line-clamp-2 leading-relaxed">
+                        {exam.matchingReason}
+                      </p>
+
+                      {exam.detailedReport?.nearMiss && (
+                        <div className="text-[0.68rem] px-2.5 py-1.5 rounded-lg bg-primary/5 border border-primary/20 text-primary font-semibold">
+                          {exam.detailedReport.nearMiss.headline}
+                        </div>
+                      )}
                     </div>
 
-                    <h4 className="text-sm font-extrabold text-foreground group-hover:text-primary transition-colors line-clamp-2">
-                      {exam.title || exam.name}
-                    </h4>
-
-                    <p className="text-[0.72rem] text-text-muted line-clamp-2 leading-relaxed">
-                      {exam.matchingReason || 'Eligible based on educational qualification criteria.'}
-                    </p>
+                    <div className="pt-4 mt-4 border-t border-border flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setWhyTarget({ exam, report: exam.detailedReport })}
+                        className="text-xs font-bold text-foreground bg-background hover:bg-card-hover border border-border px-2.5 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
+                      >
+                        <HelpCircle className="w-3.5 h-3.5 text-primary" /> Why?
+                      </button>
+                      <Link 
+                        href={`/student/exams/${exam.slug || exam.id}`}
+                        className="text-xs font-bold text-primary hover:underline flex items-center gap-1"
+                      >
+                        View Details <ArrowUpRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
                   </div>
-
-                  <div className="pt-4 mt-4 border-t border-border flex items-center justify-between">
-                    <span className="text-[0.68rem] font-bold text-text-subtle">
-                      {exam.application_status || 'Upcoming'}
-                    </span>
-                    <Link 
-                      href={`/student/exams/${exam.id}`}
-                      className="text-xs font-bold text-primary hover:underline flex items-center gap-1"
-                    >
-                      View Details <ArrowUpRight className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="card p-12 text-center text-text-muted space-y-3 border border-border rounded-2xl">
@@ -967,6 +1058,12 @@ export default function Profile() {
           )}
         </div>
       )}
+
+      <EligibilityWhyDrawer
+        exam={whyTarget?.exam || null}
+        report={whyTarget?.report || null}
+        onClose={() => setWhyTarget(null)}
+      />
 
     </div>
   );

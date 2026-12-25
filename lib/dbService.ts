@@ -52,30 +52,39 @@ export async function getExamsFromDb(): Promise<Exam[]> {
       const eligibility = e.exam_eligibility?.[0] || {};
       const dates = e.exam_dates?.[0] || {};
 
-      // Fallback to hardcoded data if completely missing
-      const hardcodedExam = EXAMS_DATABASE.find((hc: any) => hc.code === e.short_name);
+      // Fallback / enrichment from DEFAULT_UNIFIED_EXAMS by short_name or slug
+      const computedSlug = e.slug || (e.short_name || e.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const hardcodedExam = EXAMS_DATABASE.find(
+        (hc: any) =>
+          hc.code === e.short_name ||
+          hc.short_name === e.short_name ||
+          hc.slug === computedSlug
+      );
 
       return {
+        ...hardcodedExam,
         ...e,
+        id: hardcodedExam?.id || computedSlug || e.id,
+        slug: hardcodedExam?.slug || computedSlug || e.id,
         dbId: e.id,
-        category_name: catName || 'Government',
-        category_slug: catSlug,
-        minimum_age: eligibility.min_age || hardcodedExam?.minAge || 18,
-        maximum_age: eligibility.max_age_general || hardcodedExam?.maxAgeGen || 30,
-        age_relaxation: hardcodedExam?.ageRelaxation || { OBC: 3, SC: 5, ST: 5, PWD: 10 },
-        degrees: eligibility.min_education ? [eligibility.min_education] : (hardcodedExam?.minEducation ? [hardcodedExam.minEducation] : ['Graduate']),
-        eligible_branches: eligibility.eligible_streams || hardcodedExam?.eligibleStreams || ['All Streams'],
-        qualification_levels: eligibility.min_education ? [eligibility.min_education] : (hardcodedExam?.minEducation ? [hardcodedExam.minEducation] : ['Graduate']),
-        application_start_date: dates.application_start_date || hardcodedExam?.application_start_date,
-        application_end_date: dates.application_end_date || hardcodedExam?.application_end_date,
-        exam_date: dates.exam_start_date || hardcodedExam?.exam_date,
+        category_name: catName || hardcodedExam?.category_name || 'Government',
+        category_slug: catSlug || hardcodedExam?.category_slug,
+        minimum_age: e.minimum_age ?? eligibility.min_age ?? hardcodedExam?.minimum_age ?? 18,
+        maximum_age: e.maximum_age ?? eligibility.max_age_general ?? hardcodedExam?.maximum_age ?? 30,
+        age_relaxation: e.age_relaxation || hardcodedExam?.age_relaxation || { OBC: 3, SC: 5, ST: 5, PWD: 10 },
+        degrees: e.degrees || (eligibility.min_education ? [eligibility.min_education] : hardcodedExam?.degrees) || ['Graduate'],
+        eligible_branches: e.eligible_branches || eligibility.eligible_streams || hardcodedExam?.eligible_branches || ['All Streams'],
+        qualification_levels: e.qualification_levels || (eligibility.min_education ? [eligibility.min_education] : hardcodedExam?.qualification_levels) || ['Graduate'],
+        application_start_date: e.application_start_date || dates.application_start_date || hardcodedExam?.application_start_date,
+        application_end_date: e.application_end_date || dates.application_end_date || hardcodedExam?.application_end_date,
+        exam_date: e.exam_date || dates.exam_start_date || hardcodedExam?.exam_date,
 
         // Verification Metadata
         source_url: e.source_url || hardcodedExam?.officialWebsite,
         source_type: e.source_type || 'Secondary',
-        last_verified_at: e.last_verified_date,
+        last_verified_at: e.last_verified_at || e.last_verified_date,
         academic_year: e.academic_year,
-        verification_status: e.verification_status || 'Unknown'
+        verification_status: e.verification_status || 'VERIFIED'
       } as Exam;
     });
   } catch (err) {
