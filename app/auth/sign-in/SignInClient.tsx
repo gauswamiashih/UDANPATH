@@ -81,6 +81,15 @@ export default function SignInClient() {
   useEffect(() => {
     setMounted(true);
 
+    try {
+      const urlError = new URLSearchParams(window.location.search).get('error');
+      if (urlError) {
+        setErrorMsg(urlError);
+      }
+    } catch {
+      // ignore URL parse issues
+    }
+
     // Restore remembered email (never passwords)
     try {
       const savedEmail = localStorage.getItem('udanpath_remembered_email');
@@ -279,16 +288,26 @@ export default function SignInClient() {
 
   const handleGoogleSignIn = async () => {
     try {
+      setLoading(true);
+      setErrorMsg('');
       setActiveRole(selectedRole);
       const targetPath = selectedRole === 'coordinator' ? '/coordinator' : '/student';
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}${targetPath}`,
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(targetPath)}`,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'select_account',
+          },
         },
       });
-      if (error) throw error;
+      if (error) {
+        setLoading(false);
+        throw error;
+      }
     } catch (err: any) {
+      setLoading(false);
       setErrorMsg(err.message || 'Google Sign In failed.');
     }
   };
@@ -902,7 +921,8 @@ export default function SignInClient() {
                 <button
                   onClick={handleGoogleSignIn}
                   type="button"
-                  className="w-full border border-border bg-background hover:bg-card-hover text-foreground flex items-center justify-center gap-2.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+                  disabled={loading}
+                  className="w-full border border-border bg-background hover:bg-card-hover text-foreground flex items-center justify-center gap-2.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
                 >
                   <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                     <path
